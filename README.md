@@ -16,3 +16,4 @@ go run ./cmd/setup
 # 2. Launch concurrent SIP signaling storm + pprof goroutine audit
 go run ./cmd/apocalypse -calls 500 -waves 5
 ```
+- **livekit/media-sdk (pinned in livekit/sip)**: Deadlock in `Mixer.mixOnce` (`mixer/mixer.go:229`) when `Mixer.Stop` exits `writer()` while `outchan` is full, leaving `Mixer.start` blocked indefinitely (subsequently fixed upstream in `livekit/media-sdk` `main`).
