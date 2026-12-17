@@ -1,0 +1,371 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/binary"
+	"flag"
+	"fmt"
+	"io"
+	"math"
+	mrand "math/rand/v2"
+	"net"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type Stats struct {
+	InvitesSent     atomic.Int64
+	Responses1xx    atomic.Int64
+	Responses2xx    atomic.Int64
+	Responses4xx5xx atomic.Int64
+	CancelsSent     atomic.Int64
+	ByesSent        atomic.Int64
+	RtpPacketsSent  atomic.Int64
+	ReadTimeouts    atomic.Int64
+}
+
+func main() {
+	target := flag.String("target", "127.0.0.1:5060", "Target SIP server")
+	pprofURL := flag.String("pprof", "http://localhost:6060/debug/pprof/goroutine?debug=1", "livekit-sip pprof URL")
+	calls := flag.Int("calls", 500, "Total concurrent chaos calls")
+	waves := flag.Int("waves", 5, "Number of waves")
+	did := flag.String("did", "+15550100000", "Target phone number / DID")
+	flag.Parse()
+
+	fmt.Printf("🔥 LK-APOCALYPSE INITIATED | Target: %s | Calls/Wave: %d | Waves: %d\n", *target, *calls, *waves)
+
+	baselineGoroutines := fetchGoroutineCount(*pprofURL)
+	if baselineGoroutines < 0 {
+		fmt.Printf("⚠️  WARNING: Could not reach pprof at %s (is livekit-sip running with pprof_port: 6060?)\n\n", *pprofURL)
+	} else {
+		fmt.Printf("[FORENSICS] Baseline Goroutines: %d\n\n", baselineGoroutines)
+	}
+
+	var stats Stats
+
+	for w := 1; w <= *waves; w++ {
+		waveStart := time.Now()
+		var wg sync.WaitGroup
+		wg.Add(*calls)
+
+		for i := 0; i < *calls; i++ {
+			go func(callIdx int) {
+				defer wg.Done()
+				// Micro-burst jitter (0-15ms) to maximize lock contention
+				time.Sleep(time.Duration(mrand.IntN(15000)) * time.Microsecond)
+				runChaosCall(*target, *did, w, callIdx, &stats)
+			}(i)
+		}
+
+		wg.Wait()
+		fmt.Printf("[WAVE %d/%d] Done in %v | Sent: %d | 1xx: %d | 2xx: %d | 4xx/5xx: %d | CANCEL: %d | BYE: %d | RTP: %d\n",
+			w, *waves, time.Since(waveStart).Round(time.Millisecond),
+			stats.InvitesSent.Load(), stats.Responses1xx.Load(), stats.Responses2xx.Load(),
+			stats.Responses4xx5xx.Load(), stats.CancelsSent.Load(), stats.ByesSent.Load(), stats.RtpPacketsSent.Load(),
+		)
+		time.Sleep(1500 * time.Millisecond)
+	}
+
+	fmt.Println("\n⏳ Waiting 8s for SIP timers (Timer B/D/F/J) to settle before forensic audit...")
+	time.Sleep(8 * time.Second)
+
+	finalGoroutines := fetchGoroutineCount(*pprofURL)
+	fmt.Printf("\n=========================================\n")
+	fmt.Printf("🔬 FORENSIC REPORT\n")
+	if finalGoroutines < 0 {
+		fmt.Printf("💥 CRITICAL: pprof unreachable after storm! Server likely panicked or deadlocked.\n")
+	} else {
+		delta := finalGoroutines - baselineGoroutines
+		fmt.Printf("Baseline Goroutines : %d\n", baselineGoroutines)
+		fmt.Printf("Final Goroutines    : %d\n", finalGoroutines)
+		fmt.Printf("Leaked Delta        : %+d\n", delta)
+		if delta > 15 {
+			fmt.Printf("🚨 POTENTIAL GOROUTINE LEAK! Inspect %s&debug=2\n", strings.TrimSuffix(*pprofURL, "?debug=1"))
+		} else {
+			fmt.Printf("✅ Goroutines returned to baseline.\n")
+		}
+	}
+	fmt.Printf("=========================================\n")
+}
+
+func runChaosCall(target, did string, wave, idx int, stats *Stats) {
+	conn, err := net.DialTimeout("udp", target, 2*time.Second)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	localAddr := conn.LocalAddr().(*net.UDPAddr)
+	rtpConn, err := net.ListenUDP("udp", &net.UDPAddr{IP: localAddr.IP, Port: 0})
+	if err != nil {
+		return
+	}
+	defer rtpConn.Close()
+	rtpPort := rtpConn.LocalAddr().(*net.UDPAddr).Port
+
+	callID := fmt.Sprintf("apoc-%d-%d-%s", wave, idx, randHex(6))
+	branch := "z9hG4bK" + randHex(8)
+	fromTag := randHex(6)
+	cseq := 1
+
+	// Chaos profiles:
+	// 0: Ultra-fast CANCEL (50us - 2ms after INVITE)
+	// 1: Normal setup -> RTP storm (out-of-order + DTMF + drops) -> abrupt BYE
+	// 2: Delayed offer (INVITE without SDP - exercises RFC 3261 §13.3.1)
+	// 3: Duplicate INVITE retransmission + empty mid-call re-INVITE
+	profile := mrand.IntN(4)
+
+	sdp := buildSDP(localAddr.IP.String(), rtpPort)
+	if profile == 2 {
+		sdp = ""
+	}
+
+	invite := buildSIPRequest("INVITE", target, did, localAddr.String(), branch, callID, fromTag, "", cseq, sdp)
+	_, _ = conn.Write([]byte(invite))
+	stats.InvitesSent.Add(1)
+
+	if profile == 3 {
+		time.Sleep(200 * time.Microsecond)
+		_, _ = conn.Write([]byte(invite))
+	}
+
+	if profile == 0 {
+		time.Sleep(time.Duration(50+mrand.IntN(2000)) * time.Microsecond)
+		cancel := buildSIPRequest("CANCEL", target, did, localAddr.String(), branch, callID, fromTag, "", cseq, "")
+		_, _ = conn.Write([]byte(cancel))
+		stats.CancelsSent.Add(1)
+	}
+
+	buf := make([]byte, 4096)
+	var toTag string
+
+	for {
+		_ = conn.SetReadDeadline(time.Now().Add(1200 * time.Millisecond))
+		n, err := conn.Read(buf)
+		if err != nil {
+			stats.ReadTimeouts.Add(1)
+			return
+		}
+		msg := string(buf[:n])
+		status := parseStatusCode(msg)
+		if tag := extractToTag(msg); tag != "" {
+			toTag = tag
+		}
+
+		if status >= 100 && status < 200 {
+			stats.Responses1xx.Add(1)
+			continue
+		}
+
+		if status >= 200 && status < 300 {
+			stats.Responses2xx.Add(1)
+			ackBranch := "z9hG4bK" + randHex(8)
+			ackSDP := ""
+			if profile == 2 {
+				ackSDP = buildSDP(localAddr.IP.String(), rtpPort)
+			}
+			ack := buildSIPRequest("ACK", target, did, localAddr.String(), ackBranch, callID, fromTag, toTag, cseq, ackSDP)
+			_, _ = conn.Write([]byte(ack))
+
+			if remoteRTP := extractRemoteRTP(msg); remoteRTP != nil {
+				blastChaosRTP(rtpConn, remoteRTP, stats)
+			}
+
+			if profile == 3 {
+				cseq++
+				reInv := buildSIPRequest("INVITE", target, did, localAddr.String(), "z9hG4bK"+randHex(8), callID, fromTag, toTag, cseq, "")
+				_, _ = conn.Write([]byte(reInv))
+				time.Sleep(500 * time.Microsecond)
+			}
+
+			cseq++
+			bye := buildSIPRequest("BYE", target, did, localAddr.String(), "z9hG4bK"+randHex(8), callID, fromTag, toTag, cseq, "")
+			_, _ = conn.Write([]byte(bye))
+			stats.ByesSent.Add(1)
+			return
+		}
+
+		if status >= 300 {
+			stats.Responses4xx5xx.Add(1)
+			ack := buildSIPRequest("ACK", target, did, localAddr.String(), branch, callID, fromTag, toTag, cseq, "")
+			_, _ = conn.Write([]byte(ack))
+			return
+		}
+	}
+}
+
+func blastChaosRTP(conn *net.UDPConn, dst *net.UDPAddr, stats *Stats) {
+	ssrc := mrand.Uint32()
+	seq := uint16(mrand.IntN(65535))
+	ts := mrand.Uint32()
+
+	payload := make([]byte, 160)
+	for i := 0; i < 160; i++ {
+		sample := math.Sin(2.0 * math.Pi * 440.0 * float64(i) / 8000.0)
+		payload[i] = linearToPCMU(int16(sample * 16000))
+	}
+
+	packets := 15 + mrand.IntN(25)
+	var savedOutOfOrder []byte
+
+	for p := 0; p < packets; p++ {
+		pkt := make([]byte, 12+len(payload))
+		pkt[0] = 0x80
+		pkt[1] = 0
+		if p == 0 {
+			pkt[1] |= 0x80
+		}
+		binary.BigEndian.PutUint16(pkt[2:4], seq)
+		binary.BigEndian.PutUint32(pkt[4:8], ts)
+		binary.BigEndian.PutUint32(pkt[8:12], ssrc)
+		copy(pkt[12:], payload)
+
+		seq++
+		ts += 160
+
+		if mrand.IntN(100) < 15 {
+			continue
+		}
+
+		if mrand.IntN(100) < 20 && savedOutOfOrder == nil {
+			savedOutOfOrder = pkt
+			continue
+		}
+
+		_, _ = conn.WriteToUDP(pkt, dst)
+		stats.RtpPacketsSent.Add(1)
+
+		if savedOutOfOrder != nil {
+			_, _ = conn.WriteToUDP(savedOutOfOrder, dst)
+			stats.RtpPacketsSent.Add(1)
+			savedOutOfOrder = nil
+		}
+
+		if p == 7 {
+			dtmf := make([]byte, 16)
+			dtmf[0] = 0x80
+			dtmf[1] = 0x80 | 101
+			binary.BigEndian.PutUint16(dtmf[2:4], seq)
+			binary.BigEndian.PutUint32(dtmf[4:8], ts)
+			binary.BigEndian.PutUint32(dtmf[8:12], ssrc)
+			dtmf[12] = 5
+			dtmf[13] = 10
+			binary.BigEndian.PutUint16(dtmf[14:16], 1600)
+			seq++
+			_, _ = conn.WriteToUDP(dtmf, dst)
+			stats.RtpPacketsSent.Add(1)
+		}
+
+		time.Sleep(time.Duration(1+mrand.IntN(8)) * time.Millisecond)
+	}
+}
+
+func buildSIPRequest(method, target, did, localAddr, branch, callID, fromTag, toTag string, cseq int, sdp string) string {
+	toHeader := fmt.Sprintf("<sip:%s@%s>", did, target)
+	if toTag != "" {
+		toHeader += ";tag=" + toTag
+	}
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s sip:%s@%s SIP/2.0\r\n", method, did, target)
+	fmt.Fprintf(&sb, "Via: SIP/2.0/UDP %s;branch=%s;rport\r\n", localAddr, branch)
+	fmt.Fprintf(&sb, "Max-Forwards: 70\r\n")
+	fmt.Fprintf(&sb, "From: <sip:chaos@%s>;tag=%s\r\n", localAddr, fromTag)
+	fmt.Fprintf(&sb, "To: %s\r\n", toHeader)
+	fmt.Fprintf(&sb, "Call-ID: %s\r\n", callID)
+	fmt.Fprintf(&sb, "CSeq: %d %s\r\n", cseq, method)
+	fmt.Fprintf(&sb, "Contact: <sip:chaos@%s>\r\n", localAddr)
+	if sdp != "" {
+		fmt.Fprintf(&sb, "Content-Type: application/sdp\r\n")
+		fmt.Fprintf(&sb, "Content-Length: %d\r\n\r\n%s", len(sdp), sdp)
+	} else {
+		fmt.Fprintf(&sb, "Content-Length: 0\r\n\r\n")
+	}
+	return sb.String()
+}
+
+func buildSDP(ip string, rtpPort int) string {
+	return fmt.Sprintf(
+		"v=0\r\no=- 12345 12345 IN IP4 %s\r\ns=lk-apocalypse\r\nc=IN IP4 %s\r\nt=0 0\r\nm=audio %d RTP/AVP 0 101\r\na=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\na=fmtp:101 0-16\r\na=sendrecv\r\n",
+		ip, ip, rtpPort,
+	)
+}
+
+func parseStatusCode(msg string) int {
+	lines := strings.SplitN(msg, "\r\n", 2)
+	parts := strings.Fields(lines[0])
+	if len(parts) >= 2 && strings.HasPrefix(parts[0], "SIP/2.0") {
+		code, _ := strconv.Atoi(parts[1])
+		return code
+	}
+	return 0
+}
+
+var toTagRe = regexp.MustCompile(`(?i)\nTo:[^\r\n]*;tag=([^\s;\r\n]+)`)
+
+func extractToTag(msg string) string {
+	m := toTagRe.FindStringSubmatch(msg)
+	if len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+var connIPRe = regexp.MustCompile(`c=IN IP4 ([0-9.]+)`)
+var mediaPortRe = regexp.MustCompile(`m=audio ([0-9]+)`)
+
+func extractRemoteRTP(msg string) *net.UDPAddr {
+	ipM := connIPRe.FindStringSubmatch(msg)
+	portM := mediaPortRe.FindStringSubmatch(msg)
+	if len(ipM) > 1 && len(portM) > 1 {
+		port, _ := strconv.Atoi(portM[1])
+		return &net.UDPAddr{IP: net.ParseIP(ipM[1]), Port: port}
+	}
+	return nil
+}
+
+func fetchGoroutineCount(url string) int {
+	resp, err := http.Get(url)
+	if err != nil {
+		return -1
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	lines := strings.SplitN(string(body), "\n", 2)
+	fields := strings.Fields(lines[0])
+	if len(fields) >= 4 {
+		n, _ := strconv.Atoi(fields[3])
+		return n
+	}
+	return -1
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%x", b)
+}
+
+func linearToPCMU(pcm int16) byte {
+	const bias = 0x84
+	const clip = 32635
+	sign := byte(0)
+	if pcm < 0 {
+		sign = 0x80
+		pcm = -pcm
+	}
+	if pcm > clip {
+		pcm = clip
+	}
+	pcm += bias
+	exp := byte(7)
+	for mask := int16(0x4000); (pcm&mask) == 0 && exp > 0; mask >>= 1 {
+		exp--
+	}
+	mantissa := byte((pcm >> (exp + 3)) & 0x0f)
+	return ^(sign | (exp << 4) | mantissa)
+}
