@@ -1,19 +1,22 @@
 # lk-apocalypse
 
-High-concurrency SIP chaos & race stress-testing harness for LiveKit SIP and LiveKit Server.
+Multi-repository concurrency forensics, race scanner, and SIP/RTP chaos testing suite for LiveKit (`livekit`, `sip`, `ingress`, `egress`).
 
-Simulates concurrent bursts of SIP `INVITE`, `CANCEL`, and `BYE` signaling transactions while auditing runtime goroutine deltas via `pprof` and exposing concurrency bugs under Go's `-race` detector.
+## Modes
 
-## Issues Uncovered
-- **livekit/sip#1047**: Data race on incoming `INVITE` `To` header between `callManager.newInbound` and `sipgo`'s `ServerTx` automatic `100 Trying` timer, plus an SDK participant goroutine leak (`*dataTrackSender.run`) when `Room.Connect` fails.
-- **livekit/livekit#5368**: Data race on `PCTransport.signalStateCheckTimer` between `PCTransport.Close` and `setupSignalStateCheckTimer`'s `time.AfterFunc` callback.
+### 1. Multi-Repo Race & Panic Audit Suite (`-mode suite`)
+Runs `go test -json -race -shuffle=on` across local LiveKit repositories with automatic CGo fallback and writes `report.md` and `report.json` with commit hashes, package matrices, and extracted stack traces.
 
-## Usage
 ```bash
-# 1. Provision SIP inbound trunk & dispatch rule
-go run ./cmd/setup
-
-# 2. Launch concurrent SIP signaling storm + pprof goroutine audit
-go run ./cmd/apocalypse -calls 500 -waves 5
+go run ./cmd/apocalypse -mode suite -repos ../livekit,../sip,../ingress,../egress -count 2 -workers 4
 ```
-- **livekit/media-sdk (pinned in livekit/sip)**: Shutdown deadlock in `Mixer.mixOnce` (`mixer/mixer.go:229`) when `Stop` exits `writer()` while `outchan` is full.
+
+### 2. Live Cluster Chaos & Linearizability (`-mode cluster`)
+Simulates concurrent SIP `INVITE`, `CANCEL`, `BYE`, re-`INVITE`, and out-of-order RTP/DTMF storms alongside Toxiproxy fault injection, Porcupine linearizability verification, and `pprof` goroutine leak detection.
+
+```bash
+go run ./cmd/apocalypse -mode cluster -calls 500 -waves 5
+```
+
+### 3. Full Audit (`-mode all`)
+Executes both the repository test audit and the live cluster chaos storm into a single report.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"flag"
@@ -10,12 +11,18 @@ import (
 	mrand "math/rand/v2"
 	"net"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"lk-apocalypse/internal/chaos"
+	"lk-apocalypse/internal/oracle"
+	"lk-apocalypse/internal/report"
+	"lk-apocalypse/internal/suite"
 )
 
 type Stats struct {
@@ -30,41 +37,127 @@ type Stats struct {
 }
 
 func main() {
-	target := flag.String("target", "127.0.0.1:5060", "Target SIP server")
-	pprofURL := flag.String("pprof", "http://localhost:6060/debug/pprof/goroutine?debug=1", "livekit-sip pprof URL")
-	calls := flag.Int("calls", 500, "Total concurrent chaos calls")
-	waves := flag.Int("waves", 5, "Number of waves")
-	did := flag.String("did", "+15550100000", "Target phone number / DID")
+	mode := flag.String("mode", "suite", "Execution mode: suite (multi-repo race/panic scanner), cluster (live SIP/RTP chaos + Porcupine), or all")
+	reposCSV := flag.String("repos", "../livekit,../sip,../ingress,../egress", "Comma-separated paths to local LiveKit repositories")
+	pkgFilter := flag.String("filter", "", "Optional package substring filter for suite mode (e.g. pkg/rtc, pkg/sip)")
+	race := flag.Bool("race", true, "Enable Go race detector (-race) in suite mode")
+	shuffle := flag.Bool("shuffle", true, "Enable random test execution order (-shuffle=on) in suite mode")
+	count := flag.Int("count", 1, "Repeat each test N times (-count=N) in suite mode")
+	workers := flag.Int("workers", 4, "Concurrent package workers in suite mode")
+	pkgTimeout := flag.Duration("pkg-timeout", 3*time.Minute, "Timeout per Go package in suite mode")
+	reportMD := flag.String("report-md", "report.md", "Output Markdown report path")
+	reportJSON := flag.String("report-json", "report.json", "Output JSON report path")
+
+	target := flag.String("target", "127.0.0.1:5060", "Target SIP server (cluster mode)")
+	pprofURL := flag.String("pprof", "http://localhost:6060/debug/pprof/goroutine?debug=1", "livekit-sip pprof URL (cluster mode)")
+	calls := flag.Int("calls", 500, "Total concurrent chaos calls per wave (cluster mode)")
+	waves := flag.Int("waves", 5, "Number of waves (cluster mode)")
+	did := flag.String("did", "+15550100000", "Target phone number / DID (cluster mode)")
+	seed := flag.Uint64("seed", 8492017, "Deterministic simulation seed")
+	toxiproxyURL := flag.String("toxiproxy", "http://127.0.0.1:8474", "Toxiproxy admin API URL (cluster mode)")
+	nodesCSV := flag.String("nodes", "http://127.0.0.1:7880,http://127.0.0.1:7890", "Comma-separated LiveKit SFU node URLs (cluster mode)")
 	flag.Parse()
 
-	fmt.Printf("🔥 LK-APOCALYPSE INITIATED | Target: %s | Calls/Wave: %d | Waves: %d\n", *target, *calls, *waves)
+	rep := &report.AuditReport{
+		GeneratedAt: time.Now(),
+		Mode:        *mode,
+		RaceEnabled: *race,
+		Shuffle:     *shuffle,
+	}
 
-	baselineGoroutines := fetchGoroutineCount(*pprofURL)
+	runSuite := *mode == "suite" || *mode == "all"
+	runCluster := *mode == "cluster" || *mode == "all"
+
+	if runSuite {
+		var repos []string
+		for _, r := range strings.Split(*reposCSV, ",") {
+			if trimmed := strings.TrimSpace(r); trimmed != "" {
+				repos = append(repos, trimmed)
+			}
+		}
+		fmt.Printf("🔬 LK-APOCALYPSE SUITE | Repos: %v | Race: %v | Shuffle: %v | Count: %d\n\n", repos, *race, *shuffle, *count)
+		summaries, findings := suite.Run(context.Background(), suite.Options{
+			Repos:       repos,
+			Race:        *race,
+			Shuffle:     *shuffle,
+			Count:       *count,
+			Timeout:     *pkgTimeout,
+			Concurrency: *workers,
+			PkgFilter:   *pkgFilter,
+		})
+		rep.Repos = summaries
+		rep.Findings = append(rep.Findings, findings...)
+	}
+
+	if runCluster {
+		clusterSummary, clusterFindings := executeClusterChaos(*target, *pprofURL, *calls, *waves, *did, *seed, *toxiproxyURL, *nodesCSV)
+		rep.Cluster = clusterSummary
+		rep.Findings = append(rep.Findings, clusterFindings...)
+	}
+
+	if err := rep.Save(*reportMD, *reportJSON); err != nil {
+		fmt.Printf("⚠️  Failed saving reports: %v\n", err)
+	} else {
+		fmt.Printf("\n📄 Reports saved to %s and %s (Total findings: %d)\n", *reportMD, *reportJSON, len(rep.Findings))
+	}
+
+	if len(rep.Findings) > 0 {
+		os.Exit(1)
+	}
+}
+
+func executeClusterChaos(target, pprofURL string, calls, waves int, did string, seed uint64, toxiproxyURL, nodesCSV string) (*report.ClusterSummary, []report.Finding) {
+	fmt.Printf("🔥 LK-APOCALYPSE DST INITIATED | Seed: %d | Target: %s | Calls/Wave: %d | Waves: %d\n", seed, target, calls, waves)
+	toxi := chaos.NewToxiproxyController(toxiproxyURL, seed)
+	toxiActive := toxi.Available()
+	if toxiActive {
+		if err := toxi.SetupClusterProxies(); err != nil {
+			fmt.Printf("⚠️  Toxiproxy setup error: %v\n", err)
+			toxiActive = false
+		} else {
+			fmt.Printf("🧪 [DST] Toxiproxy fault proxies armed (ports 16379/16380/16381 -> 6379)\n")
+		}
+	}
+	var nodes []string
+	for _, n := range strings.Split(nodesCSV, ",") {
+		if trimmed := strings.TrimSpace(n); trimmed != "" {
+			nodes = append(nodes, trimmed)
+		}
+	}
+	probe := oracle.NewLinearizabilityProbe(nodes, "devkey", "secret")
+
+	baselineGoroutines := fetchGoroutineCount(pprofURL)
 	if baselineGoroutines < 0 {
-		fmt.Printf("⚠️  WARNING: Could not reach pprof at %s (is livekit-sip running with pprof_port: 6060?)\n\n", *pprofURL)
+		fmt.Printf("⚠️  WARNING: Could not reach pprof at %s (is livekit-sip running with pprof_port: 6060?)\n\n", pprofURL)
 	} else {
 		fmt.Printf("[FORENSICS] Baseline Goroutines: %d\n\n", baselineGoroutines)
 	}
 
 	var stats Stats
 
-	for w := 1; w <= *waves; w++ {
+	for w := 1; w <= waves; w++ {
 		waveStart := time.Now()
 		var wg sync.WaitGroup
-		wg.Add(*calls)
+		wg.Add(calls)
+		if toxiActive {
+			go func(waveNum int) {
+				ev := toxi.InjectDeterministicFault(waveNum)
+				fmt.Printf("⚡ [DST FAULT] Wave %d | Proxy: %s | Toxic: %s | Duration: %v\n", ev.Wave, ev.TargetProxy, ev.FaultType, ev.Duration)
+			}(w)
+		}
+		go probe.RunConcurrentProbe(fmt.Sprintf("dst-room-%d", w), 6)
 
-		for i := 0; i < *calls; i++ {
+		for i := 0; i < calls; i++ {
 			go func(callIdx int) {
 				defer wg.Done()
-				// Micro-burst jitter (0-15ms) to maximize lock contention
 				time.Sleep(time.Duration(mrand.IntN(15000)) * time.Microsecond)
-				runChaosCall(*target, *did, w, callIdx, &stats)
+				runChaosCall(target, did, w, callIdx, &stats)
 			}(i)
 		}
 
 		wg.Wait()
 		fmt.Printf("[WAVE %d/%d] Done in %v | Sent: %d | 1xx: %d | 2xx: %d | 4xx/5xx: %d | CANCEL: %d | BYE: %d | RTP: %d\n",
-			w, *waves, time.Since(waveStart).Round(time.Millisecond),
+			w, waves, time.Since(waveStart).Round(time.Millisecond),
 			stats.InvitesSent.Load(), stats.Responses1xx.Load(), stats.Responses2xx.Load(),
 			stats.Responses4xx5xx.Load(), stats.CancelsSent.Load(), stats.ByesSent.Load(), stats.RtpPacketsSent.Load(),
 		)
@@ -74,23 +167,49 @@ func main() {
 	fmt.Println("\n⏳ Waiting 8s for SIP timers (Timer B/D/F/J) to settle before forensic audit...")
 	time.Sleep(8 * time.Second)
 
-	finalGoroutines := fetchGoroutineCount(*pprofURL)
-	fmt.Printf("\n=========================================\n")
-	fmt.Printf("🔬 FORENSIC REPORT\n")
+	finalGoroutines := fetchGoroutineCount(pprofURL)
+	ok, totalOps := probe.Verify()
+
+	var findings []report.Finding
 	if finalGoroutines < 0 {
-		fmt.Printf("💥 CRITICAL: pprof unreachable after storm! Server likely panicked or deadlocked.\n")
-	} else {
-		delta := finalGoroutines - baselineGoroutines
-		fmt.Printf("Baseline Goroutines : %d\n", baselineGoroutines)
-		fmt.Printf("Final Goroutines    : %d\n", finalGoroutines)
-		fmt.Printf("Leaked Delta        : %+d\n", delta)
-		if delta > 15 {
-			fmt.Printf("🚨 POTENTIAL GOROUTINE LEAK! Inspect %s&debug=2\n", strings.TrimSuffix(*pprofURL, "?debug=1"))
-		} else {
-			fmt.Printf("✅ Goroutines returned to baseline.\n")
-		}
+		findings = append(findings, report.Finding{
+			Kind:    report.KindPanic,
+			Repo:    "cluster",
+			Package: target,
+			Summary: "pprof unreachable after storm (server panicked or deadlocked)",
+		})
+	} else if finalGoroutines-baselineGoroutines > 15 {
+		findings = append(findings, report.Finding{
+			Kind:    report.KindGoroutineLeak,
+			Repo:    "cluster",
+			Package: target,
+			Summary: fmt.Sprintf("Goroutine leak detected: baseline=%d final=%d (delta=%+d)", baselineGoroutines, finalGoroutines, finalGoroutines-baselineGoroutines),
+		})
 	}
-	fmt.Printf("=========================================\n")
+	if !ok {
+		findings = append(findings, report.Finding{
+			Kind:    report.KindLinearizability,
+			Repo:    "cluster",
+			Package: nodesCSV,
+			Summary: fmt.Sprintf("Linearizability violation detected under seed %d (%d ops)", seed, totalOps),
+		})
+	}
+
+	return &report.ClusterSummary{
+		Enabled:           true,
+		Seed:              seed,
+		Waves:             waves,
+		CallsPerWave:      calls,
+		InvitesSent:       stats.InvitesSent.Load(),
+		Responses2xx:      stats.Responses2xx.Load(),
+		CancelsSent:       stats.CancelsSent.Load(),
+		ByesSent:          stats.ByesSent.Load(),
+		RtpPacketsSent:    stats.RtpPacketsSent.Load(),
+		BaselineGoroutine: baselineGoroutines,
+		FinalGoroutine:    finalGoroutines,
+		Linearizable:      ok,
+		LinearizedOps:     totalOps,
+	}, findings
 }
 
 func runChaosCall(target, did string, wave, idx int, stats *Stats) {
