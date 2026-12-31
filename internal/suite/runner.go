@@ -72,6 +72,18 @@ func Run(ctx context.Context, opts Options) ([]report.RepoSummary, []report.Find
 		start := time.Now()
 
 		fmt.Printf("📦 [SUITE] Scanning repo %s (%s) @ %s...\n", repoName, absPath, commit)
+		switch detectRepoKind(absPath) {
+		case "python":
+			sum, f := runPythonRepo(ctx, absPath, repoName, commit, opts.Timeout)
+			summaries = append(summaries, sum)
+			allFindings = append(allFindings, f...)
+			continue
+		case "node":
+			sum, f := runNodeRepo(ctx, absPath, repoName, commit)
+			summaries = append(summaries, sum)
+			allFindings = append(allFindings, f...)
+			continue
+		}
 		pkgs, err := listPackages(absPath, opts.PkgFilter)
 		if err != nil {
 			fmt.Printf("⚠️  [SUITE] Failed to list packages in %s: %v\n", repoName, err)

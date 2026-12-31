@@ -89,6 +89,10 @@ func (lp *LinearizabilityProbe) RunConcurrentProbe(roomName string, workers int)
 }
 
 func (lp *LinearizabilityProbe) Verify() (bool, int) {
+	return lp.VerifyWithHTML("")
+}
+
+func (lp *LinearizabilityProbe) VerifyWithHTML(htmlPath string) (bool, int) {
 	lp.mu.Lock()
 	ops := append([]porcupine.Operation(nil), lp.history...)
 	lp.mu.Unlock()
@@ -96,8 +100,11 @@ func (lp *LinearizabilityProbe) Verify() (bool, int) {
 	if len(ops) == 0 {
 		return true, 0
 	}
-	res := porcupine.CheckOperations(RoomModel, ops)
-	return res, len(ops)
+	res, info := porcupine.CheckOperationsVerbose(RoomModel, ops, 5*time.Second)
+	if htmlPath != "" {
+		_ = porcupine.VisualizePath(RoomModel, info, htmlPath)
+	}
+	return res == porcupine.Ok, len(ops)
 }
 
 func (lp *LinearizabilityProbe) execOp(nodeURL, op, room string) {

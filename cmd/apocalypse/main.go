@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"lk-apocalypse/internal/chaos"
+	"lk-apocalypse/internal/fuzz"
 	"lk-apocalypse/internal/oracle"
 	"lk-apocalypse/internal/report"
+	"lk-apocalypse/internal/static"
 	"lk-apocalypse/internal/suite"
 )
 
@@ -37,8 +39,9 @@ type Stats struct {
 }
 
 func main() {
-	mode := flag.String("mode", "suite", "Execution mode: suite (multi-repo race/panic scanner), cluster (live SIP/RTP chaos + Porcupine), or all")
-	reposCSV := flag.String("repos", "../livekit,../sip,../ingress,../egress", "Comma-separated paths to local LiveKit repositories")
+	mode := flag.String("mode", "suite", "Execution mode: suite, vet, fuzz, cluster, or all")
+	fuzzTime := flag.Duration("fuzz-time", 10*time.Second, "Duration per Fuzz* target in fuzz mode")
+	reposCSV := flag.String("repos", "../livekit,../sip,../ingress,../egress,../protocol,../agents,../agents-js", "Comma-separated paths to local LiveKit repositories")
 	pkgFilter := flag.String("filter", "", "Optional package substring filter for suite mode (e.g. pkg/rtc, pkg/sip)")
 	race := flag.Bool("race", true, "Enable Go race detector (-race) in suite mode")
 	shuffle := flag.Bool("shuffle", true, "Enable random test execution order (-shuffle=on) in suite mode")
@@ -65,16 +68,23 @@ func main() {
 		Shuffle:     *shuffle,
 	}
 
+	runVet := *mode == "vet" || *mode == "all"
 	runSuite := *mode == "suite" || *mode == "all"
+	runFuzz := *mode == "fuzz" || *mode == "all"
 	runCluster := *mode == "cluster" || *mode == "all"
 
-	if runSuite {
-		var repos []string
-		for _, r := range strings.Split(*reposCSV, ",") {
-			if trimmed := strings.TrimSpace(r); trimmed != "" {
-				repos = append(repos, trimmed)
-			}
+	var repos []string
+	for _, r := range strings.Split(*reposCSV, ",") {
+		if trimmed := strings.TrimSpace(r); trimmed != "" {
+			repos = append(repos, trimmed)
 		}
+	}
+
+	if runVet {
+		rep.Findings = append(rep.Findings, static.Run(context.Background(), repos)...)
+	}
+
+	if runSuite {
 		fmt.Printf("🔬 LK-APOCALYPSE SUITE | Repos: %v | Race: %v | Shuffle: %v | Count: %d\n\n", repos, *race, *shuffle, *count)
 		summaries, findings := suite.Run(context.Background(), suite.Options{
 			Repos:       repos,
@@ -87,6 +97,10 @@ func main() {
 		})
 		rep.Repos = summaries
 		rep.Findings = append(rep.Findings, findings...)
+	}
+
+	if runFuzz {
+		rep.Findings = append(rep.Findings, fuzz.Run(context.Background(), repos, *fuzzTime)...)
 	}
 
 	if runCluster {
@@ -168,7 +182,7 @@ func executeClusterChaos(target, pprofURL string, calls, waves int, did string, 
 	time.Sleep(8 * time.Second)
 
 	finalGoroutines := fetchGoroutineCount(pprofURL)
-	ok, totalOps := probe.Verify()
+	ok, totalOps := probe.VerifyWithHTML("porcupine-trace.html")
 
 	var findings []report.Finding
 	if finalGoroutines < 0 {
