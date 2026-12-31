@@ -1,0 +1,9 @@
+api_key: devkey
+api_secret: secret
+ws_url: ws://127.0.0.1:7880
+redis:
+  address: 127.0.0.1:16381
+sip_port: 5060
+rtp_port: 10000-10500
+pprof_port: 6060
+log_level: info
