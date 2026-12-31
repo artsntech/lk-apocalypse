@@ -26,6 +26,7 @@ import (
 	"lk-apocalypse/internal/report"
 	"lk-apocalypse/internal/static"
 	"lk-apocalypse/internal/suite"
+	"lk-apocalypse/internal/vnetchaos"
 	"lk-apocalypse/internal/webrtcstorm"
 )
 
@@ -41,7 +42,7 @@ type Stats struct {
 }
 
 func main() {
-	mode := flag.String("mode", "suite", "Execution mode: suite, vet, fuzz, leak-hunt, webrtc-storm, cluster, or all")
+	mode := flag.String("mode", "suite", "Execution mode: suite, vet, fuzz, leak-hunt, webrtc-storm, vnet, cluster, or all")
 	fuzzTime := flag.Duration("fuzz-time", 10*time.Second, "Duration per Fuzz* target in fuzz mode")
 	reposCSV := flag.String("repos", "../livekit,../sip,../ingress,../egress,../protocol,../agents,../agents-js", "Comma-separated paths to local LiveKit repositories")
 	pkgFilter := flag.String("filter", "", "Optional package substring filter for suite mode (e.g. pkg/rtc, pkg/sip)")
@@ -74,6 +75,7 @@ func main() {
 	runSuite := *mode == "suite" || *mode == "all"
 	runFuzz := *mode == "fuzz" || *mode == "all"
 	runLeakHunt := *mode == "leak-hunt" || *mode == "all"
+	runVNet := *mode == "vnet" || *mode == "all"
 	runWebRTC := *mode == "webrtc-storm" || *mode == "all"
 	runCluster := *mode == "cluster" || *mode == "all"
 
@@ -109,6 +111,10 @@ func main() {
 
 	if runLeakHunt {
 		rep.Findings = append(rep.Findings, leakhunt.Run(context.Background(), repos, *pkgFilter, *pkgTimeout)...)
+	}
+
+	if runVNet {
+		rep.Findings = append(rep.Findings, vnetchaos.Run(vnetchaos.Config{Seed: *seed})...)
 	}
 
 	if runWebRTC {
