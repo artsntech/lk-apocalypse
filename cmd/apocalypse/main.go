@@ -21,6 +21,7 @@ import (
 
 	"lk-apocalypse/internal/chaos"
 	"lk-apocalypse/internal/fuzz"
+	"lk-apocalypse/internal/leakhunt"
 	"lk-apocalypse/internal/oracle"
 	"lk-apocalypse/internal/report"
 	"lk-apocalypse/internal/static"
@@ -39,7 +40,7 @@ type Stats struct {
 }
 
 func main() {
-	mode := flag.String("mode", "suite", "Execution mode: suite, vet, fuzz, cluster, or all")
+	mode := flag.String("mode", "suite", "Execution mode: suite, vet, fuzz, leak-hunt, cluster, or all")
 	fuzzTime := flag.Duration("fuzz-time", 10*time.Second, "Duration per Fuzz* target in fuzz mode")
 	reposCSV := flag.String("repos", "../livekit,../sip,../ingress,../egress,../protocol,../agents,../agents-js", "Comma-separated paths to local LiveKit repositories")
 	pkgFilter := flag.String("filter", "", "Optional package substring filter for suite mode (e.g. pkg/rtc, pkg/sip)")
@@ -71,6 +72,7 @@ func main() {
 	runVet := *mode == "vet" || *mode == "all"
 	runSuite := *mode == "suite" || *mode == "all"
 	runFuzz := *mode == "fuzz" || *mode == "all"
+	runLeakHunt := *mode == "leak-hunt" || *mode == "all"
 	runCluster := *mode == "cluster" || *mode == "all"
 
 	var repos []string
@@ -101,6 +103,10 @@ func main() {
 
 	if runFuzz {
 		rep.Findings = append(rep.Findings, fuzz.Run(context.Background(), repos, *fuzzTime)...)
+	}
+
+	if runLeakHunt {
+		rep.Findings = append(rep.Findings, leakhunt.Run(context.Background(), repos, *pkgFilter, *pkgTimeout)...)
 	}
 
 	if runCluster {
