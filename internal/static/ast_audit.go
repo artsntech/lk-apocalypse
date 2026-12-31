@@ -13,8 +13,7 @@ import (
 )
 
 func runASTAudit(repoDir, repoName, commit string) []report.Finding {
-	var tickerFindings []report.Finding
-	var lockFindings []report.Finding
+	var findings []report.Finding
 	fset := token.NewFileSet()
 
 	_ = filepath.WalkDir(repoDir, func(path string, d os.DirEntry, err error) error {
@@ -44,14 +43,12 @@ func runASTAudit(repoDir, repoName, commit string) []report.Finding {
 			if !ok || fn.Body == nil || strings.HasPrefix(fn.Name.Name, "Lock") {
 				continue
 			}
-			t, l := inspectFuncAST(fset, fn, repoName, commit, relPath)
-			tickerFindings = append(tickerFindings, t...)
-			lockFindings = append(lockFindings, l...)
+			findings = append(findings, inspectFuncAST(fset, fn, repoName, commit, relPath)...)
 		}
 		return nil
 	})
 
-	return append(tickerFindings, lockFindings...)
+	return findings
 }
 
 func exprString(e ast.Expr) string {
@@ -65,31 +62,73 @@ func exprString(e ast.Expr) string {
 	}
 }
 
-func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, relPath string) ([]report.Finding, []report.Finding) {
-	var tickerFindings []report.Finding
-	var lockFindings []report.Finding
+func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, relPath string) []report.Finding {
+	var findings []report.Finding
 
 	hasNewTicker := false
 	hasTickerStop := false
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok {
-			if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
-				if sel.Sel.Name == "NewTicker" {
-					if id, ok := sel.X.(*ast.Ident); ok && id.Name == "time" {
+	hasHTTPDo := false
+	hasBodyClose := false
+	hasTimeAfterInLoop := false
+	loopDepth := 0
+
+	var walk func(n ast.Node)
+	walk = func(n ast.Node) {
+		if n == nil {
+			return
+		}
+		switch x := n.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			loopDepth++
+			ast.Inspect(x, func(child ast.Node) bool {
+				if child == x {
+					return true
+				}
+				walk(child)
+				return false
+			})
+			loopDepth--
+			return
+		case *ast.CallExpr:
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok {
+				pkgName := exprString(sel.X)
+				switch sel.Sel.Name {
+				case "NewTicker":
+					if pkgName == "time" {
 						hasNewTicker = true
 					}
-				} else if sel.Sel.Name == "Stop" {
+				case "After":
+					if pkgName == "time" && loopDepth > 0 {
+						hasTimeAfterInLoop = true
+					}
+				case "Stop":
 					hasTickerStop = true
+				case "Do", "Get", "Post":
+					if strings.Contains(strings.ToLower(pkgName), "http") || strings.Contains(strings.ToLower(pkgName), "client") {
+						hasHTTPDo = true
+					}
+				case "Close":
+					if strings.HasSuffix(pkgName, ".Body") || pkgName == "resp.Body" || pkgName == "res.Body" {
+						hasBodyClose = true
+					}
 				}
 			}
 		}
-		return true
-	})
+		ast.Inspect(n, func(child ast.Node) bool {
+			if child == n {
+				return true
+			}
+			walk(child)
+			return false
+		})
+	}
+	walk(fn.Body)
 
 	pos := fset.Position(fn.Pos())
 	loc := fmt.Sprintf("%s:%d", relPath, pos.Line)
+
 	if hasNewTicker && !hasTickerStop {
-		tickerFindings = append(tickerFindings, report.Finding{
+		findings = append(findings, report.Finding{
 			Kind:       report.FindingKind("AST_TICKER_LEAK"),
 			Repo:       repoName,
 			Commit:     commit,
@@ -100,8 +139,31 @@ func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, rel
 		})
 	}
 
-	deferredUnlocks := make(map[string]bool)
+	if hasTimeAfterInLoop {
+		findings = append(findings, report.Finding{
+			Kind:       report.FindingKind("AST_TIME_AFTER_LOOP"),
+			Repo:       repoName,
+			Commit:     commit,
+			Package:    loc,
+			Test:       fn.Name.Name,
+			Summary:    fmt.Sprintf("time.After() called inside loop in %s (use time.NewTimer + Reset/Stop)", loc),
+			StackTrace: fmt.Sprintf("File: %s\nFunction: %s", loc, fn.Name.Name),
+		})
+	}
 
+	if hasHTTPDo && !hasBodyClose {
+		findings = append(findings, report.Finding{
+			Kind:       report.FindingKind("AST_HTTP_BODY_LEAK"),
+			Repo:       repoName,
+			Commit:     commit,
+			Package:    loc,
+			Test:       fn.Name.Name,
+			Summary:    fmt.Sprintf("HTTP request without visible Body.Close() in %s", loc),
+			StackTrace: fmt.Sprintf("File: %s\nFunction: %s", loc, fn.Name.Name),
+		})
+	}
+
+	deferredUnlocks := make(map[string]bool)
 	var checkStmts func(stmts []ast.Stmt, curLock string) string
 	checkStmts = func(stmts []ast.Stmt, curLock string) string {
 		for _, stmt := range stmts {
@@ -126,7 +188,7 @@ func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, rel
 			case *ast.ReturnStmt:
 				if curLock != "" && !deferredUnlocks[curLock] {
 					retLine := fset.Position(s.Pos()).Line
-					lockFindings = append(lockFindings, report.Finding{
+					findings = append(findings, report.Finding{
 						Kind:       report.FindingKind("AST_DEADLOCK_RETURN"),
 						Repo:       repoName,
 						Commit:     commit,
@@ -152,5 +214,5 @@ func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, rel
 	}
 
 	checkStmts(fn.Body.List, "")
-	return tickerFindings, lockFindings
+	return findings
 }
