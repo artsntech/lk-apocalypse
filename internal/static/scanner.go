@@ -34,7 +34,9 @@ func Run(ctx context.Context, repos []string) []report.Finding {
 		fmt.Printf("🔎 [VET] Auditing %s @ %s...\n", repoName, commit)
 
 		vetFindings := runGoVet(ctx, absPath, repoName, commit)
+		astFindings := runASTAudit(absPath, repoName, commit)
 		findings = append(findings, vetFindings...)
+		findings = append(findings, astFindings...)
 
 		scCount := 0
 		if hasStaticcheck {
@@ -43,8 +45,8 @@ func Run(ctx context.Context, repos []string) []report.Finding {
 			findings = append(findings, scFindings...)
 		}
 
-		fmt.Printf("   📋 [%s] go vet issues=%d, staticcheck issues=%d [%s]\n",
-			repoName, len(vetFindings), scCount, time.Since(start).Round(time.Millisecond))
+		fmt.Printf("   📋 [%s] go vet=%d, ast=%d, staticcheck=%d [%s]\n",
+			repoName, len(vetFindings), len(astFindings), scCount, time.Since(start).Round(time.Millisecond))
 	}
 	return findings
 }
