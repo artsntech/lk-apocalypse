@@ -1,0 +1,83 @@
+name: LK-Apocalypse Multi-Repo Audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Audit mode (suite, vet, leak-hunt, fuzz, all)'
+        required: true
+        default: 'vet'
+      filter:
+        description: 'Optional package filter (e.g. pkg/rtc, pkg/sip, pkg/lksdk_output)'
+        required: false
+        default: ''
+      count:
+        description: 'Test repetition count (-count)'
+        required: false
+        default: '1'
+  schedule:
+    - cron: '0 3 * * *'
+
+jobs:
+  apocalypse-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout lk-apocalypse
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install CGo media dependencies (Opus, GStreamer, GLib)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libopus-dev libopusfile-dev libsoxr-dev \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+
+      - name: Clone LiveKit repositories
+        run: |
+          mkdir -p repos
+          git clone --depth 1 https://github.com/livekit/livekit.git repos/livekit
+          git clone --depth 1 https://github.com/livekit/sip.git repos/sip
+          git clone --depth 1 https://github.com/livekit/ingress.git repos/ingress
+          git clone --depth 1 https://github.com/livekit/egress.git repos/egress
+          git clone --depth 1 https://github.com/livekit/protocol.git repos/protocol
+
+      - name: Build lk-apocalypse
+        run: go build -o lk-apocalypse ./cmd/apocalypse
+
+      - name: Run LK-Apocalypse Audit
+        continue-on-error: true
+        run: |
+          MODE="${{ github.event.inputs.mode || 'vet' }}"
+          FILTER="${{ github.event.inputs.filter || '' }}"
+          COUNT="${{ github.event.inputs.count || '1' }}"
+          ./lk-apocalypse \
+            -mode "$MODE" \
+            -repos repos/livekit,repos/sip,repos/ingress,repos/egress,repos/protocol \
+            -filter "$FILTER" \
+            -count "$COUNT" \
+            -workers 4 \
+            -race=true \
+            -shuffle=true
+
+      - name: Publish Forensics Report to Job Summary
+        if: always()
+        run: |
+          if [ -f report.md ]; then
+            cat report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Forensics Artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk-apocalypse-report
+          path: |
+            report.md
+            report.json
+          if-no-files-found: warn
