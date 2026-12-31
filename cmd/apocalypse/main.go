@@ -53,6 +53,8 @@ func main() {
 	pkgTimeout := flag.Duration("pkg-timeout", 3*time.Minute, "Timeout per Go package in suite mode")
 	reportMD := flag.String("report-md", "report.md", "Output Markdown report path")
 	reportJSON := flag.String("report-json", "report.json", "Output JSON report path")
+	reportHTML := flag.String("report-html", "report.html", "Output interactive HTML dashboard path")
+	replayPath := flag.String("replay", "", "Path to previous report.json to deterministically replay failing/racy tests")
 
 	target := flag.String("target", "127.0.0.1:5060", "Target SIP server (cluster mode)")
 	pprofURL := flag.String("pprof", "http://localhost:6060/debug/pprof/goroutine?debug=1", "livekit-sip pprof URL (cluster mode)")
@@ -90,7 +92,15 @@ func main() {
 		rep.Findings = append(rep.Findings, static.Run(context.Background(), repos)...)
 	}
 
-	if runSuite {
+	if *replayPath != "" {
+		summaries, findings, rerr := suite.Replay(context.Background(), *replayPath, repos, *count)
+		if rerr != nil {
+			fmt.Printf("⚠️  Replay failed: %v\n", rerr)
+		}
+		rep.Mode = "replay"
+		rep.Repos = summaries
+		rep.Findings = append(rep.Findings, findings...)
+	} else if runSuite {
 		fmt.Printf("🔬 LK-APOCALYPSE SUITE | Repos: %v | Race: %v | Shuffle: %v | Count: %d\n\n", repos, *race, *shuffle, *count)
 		summaries, findings := suite.Run(context.Background(), suite.Options{
 			Repos:       repos,
@@ -129,9 +139,11 @@ func main() {
 
 	if err := rep.Save(*reportMD, *reportJSON); err != nil {
 		fmt.Printf("⚠️  Failed saving reports: %v\n", err)
-	} else {
-		fmt.Printf("\n📄 Reports saved to %s and %s (Total findings: %d)\n", *reportMD, *reportJSON, len(rep.Findings))
 	}
+	if err := rep.SaveHTML(*reportHTML); err != nil {
+		fmt.Printf("⚠️  Failed saving HTML dashboard: %v\n", err)
+	}
+	fmt.Printf("\n📄 Reports saved to %s, %s, and %s (Total findings: %d)\n", *reportMD, *reportJSON, *reportHTML, len(rep.Findings))
 
 	if len(rep.Findings) > 0 {
 		os.Exit(1)

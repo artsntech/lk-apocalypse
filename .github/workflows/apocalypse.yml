@@ -80,4 +80,5 @@ jobs:
           path: |
             report.md
             report.json
+            report.html
           if-no-files-found: warn

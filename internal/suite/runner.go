@@ -159,7 +159,14 @@ type pkgResult struct {
 }
 
 func runPackageTests(ctx context.Context, repoDir, repoName, commit, pkg string, opts Options) pkgResult {
+	return runPackageTestsWithRun(ctx, repoDir, repoName, commit, pkg, "", opts)
+}
+
+func runPackageTestsWithRun(ctx context.Context, repoDir, repoName, commit, pkg, runPattern string, opts Options) pkgResult {
 	args := []string{"test", "-json", fmt.Sprintf("-count=%d", opts.Count), fmt.Sprintf("-timeout=%s", opts.Timeout)}
+	if runPattern != "" {
+		args = append(args, "-run="+runPattern)
+	}
 	if opts.Race {
 		args = append(args, "-race")
 	}
