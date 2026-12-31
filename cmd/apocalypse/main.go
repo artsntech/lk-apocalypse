@@ -55,6 +55,7 @@ func main() {
 	reportJSON := flag.String("report-json", "report.json", "Output JSON report path")
 	reportHTML := flag.String("report-html", "report.html", "Output interactive HTML dashboard path")
 	replayPath := flag.String("replay", "", "Path to previous report.json to deterministically replay failing/racy tests")
+	baselinePath := flag.String("baseline", "", "Optional previous report.json to compute new regressions vs fixed diff")
 
 	target := flag.String("target", "127.0.0.1:5060", "Target SIP server (cluster mode)")
 	pprofURL := flag.String("pprof", "http://localhost:6060/debug/pprof/goroutine?debug=1", "livekit-sip pprof URL (cluster mode)")
@@ -139,6 +140,14 @@ func main() {
 
 	if err := rep.Save(*reportMD, *reportJSON); err != nil {
 		fmt.Printf("⚠️  Failed saving reports: %v\n", err)
+	}
+	if *baselinePath != "" {
+		if diff, derr := rep.DiffAgainst(*baselinePath); derr == nil {
+			fmt.Printf("📉 [DIFF] New Regressions=%d | Fixed=%d | Unchanged=%d\n", len(diff.NewRegressions), len(diff.Fixed), diff.UnchangedCount)
+			if rawMD, rerr := os.ReadFile(*reportMD); rerr == nil {
+				_ = os.WriteFile(*reportMD, append(rawMD, []byte(report.RenderDiffMarkdown(diff))...), 0644)
+			}
+		}
 	}
 	if err := rep.SaveHTML(*reportHTML); err != nil {
 		fmt.Printf("⚠️  Failed saving HTML dashboard: %v\n", err)
