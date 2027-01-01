@@ -12,7 +12,7 @@ import (
 	"lk-apocalypse/internal/report"
 )
 
-func runASTAudit(repoDir, repoName, commit string) []report.Finding {
+func runASTAudit(repoDir, repoName, commit string, changedFiles map[string]bool) []report.Finding {
 	var findings []report.Finding
 	fset := token.NewFileSet()
 
@@ -31,12 +31,17 @@ func runASTAudit(repoDir, repoName, commit string) []report.Finding {
 			return nil
 		}
 
+		relPath, _ := filepath.Rel(repoDir, path)
+		relPath = filepath.ToSlash(relPath)
+
+		if changedFiles != nil && !changedFiles[relPath] {
+			return nil
+		}
+
 		file, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		if err != nil {
 			return nil
 		}
-		relPath, _ := filepath.Rel(repoDir, path)
-		relPath = filepath.ToSlash(relPath)
 
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -60,6 +65,44 @@ func exprString(e ast.Expr) string {
 	default:
 		return ""
 	}
+}
+
+func collectDeferredUnlocks(d *ast.DeferStmt, out map[string]bool) {
+	if sel, ok := d.Call.Fun.(*ast.SelectorExpr); ok {
+		if sel.Sel.Name == "Unlock" || sel.Sel.Name == "RUnlock" {
+			out[exprString(sel.X)] = true
+		}
+		return
+	}
+	if lit, ok := d.Call.Fun.(*ast.FuncLit); ok && lit.Body != nil {
+		ast.Inspect(lit.Body, func(n ast.Node) bool {
+			if call, ok := n.(*ast.CallExpr); ok {
+				if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+					if sel.Sel.Name == "Unlock" || sel.Sel.Name == "RUnlock" {
+						out[exprString(sel.X)] = true
+					}
+				}
+			}
+			return true
+		})
+	}
+}
+
+func isBlockingIOCall(target, method string) bool {
+	tLower := strings.ToLower(target)
+	switch method {
+	case "Do", "Get", "Post", "Head", "RoundTrip":
+		return strings.Contains(tLower, "http")
+	case "Dial", "DialContext", "DialTimeout", "Exec", "ExecContext", "Query", "QueryContext", "QueryRow":
+		return true
+	}
+	if strings.HasSuffix(tLower, "client") || strings.HasSuffix(tLower, "store") || strings.HasSuffix(tLower, "persistence") {
+		switch method {
+		case "Get", "Put", "Set", "Delete", "Create", "Update", "Describe", "List", "Send", "Invoke", "Poll", "Call":
+			return true
+		}
+	}
+	return false
 }
 
 func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, relPath string) []report.Finding {
@@ -104,7 +147,7 @@ func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, rel
 				case "Stop":
 					hasTickerStop = true
 				case "Do", "Get", "Post":
-					if strings.Contains(strings.ToLower(pkgName), "http") || strings.Contains(strings.ToLower(pkgName), "client") {
+					if pkgName == "http" || strings.Contains(strings.ToLower(pkgName), "httpclient") {
 						hasHTTPDo = true
 					}
 				case "Close":
@@ -172,19 +215,48 @@ func inspectFuncAST(fset *token.FileSet, fn *ast.FuncDecl, repoName, commit, rel
 				if call, ok := s.X.(*ast.CallExpr); ok {
 					if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
 						target := exprString(sel.X)
-						if sel.Sel.Name == "Lock" && target != "" {
+						if (sel.Sel.Name == "Lock" || sel.Sel.Name == "RLock") && target != "" {
 							curLock = target
-						} else if (sel.Sel.Name == "Unlock" && target == curLock) || strings.HasSuffix(sel.Sel.Name, "Locked") {
+						} else if ((sel.Sel.Name == "Unlock" || sel.Sel.Name == "RUnlock") && target == curLock) || strings.HasSuffix(sel.Sel.Name, "Locked") {
 							curLock = ""
+						} else if curLock != "" && isBlockingIOCall(target, sel.Sel.Name) {
+							callLine := fset.Position(s.Pos()).Line
+							findings = append(findings, report.Finding{
+								Kind:       report.FindingKind("AST_IO_UNDER_LOCK"),
+								Repo:       repoName,
+								Commit:     commit,
+								Package:    fmt.Sprintf("%s:%d", relPath, callLine),
+								Test:       fn.Name.Name,
+								Summary:    fmt.Sprintf("Blocking I/O or RPC (%s.%s) called at %s:%d while %s is locked", target, sel.Sel.Name, relPath, callLine, curLock),
+								StackTrace: fmt.Sprintf("File: %s:%d\nFunction: %s\nLocked mutex: %s", relPath, callLine, fn.Name.Name, curLock),
+							})
+						}
+					}
+				}
+			case *ast.AssignStmt:
+				if curLock != "" {
+					for _, rhs := range s.Rhs {
+						if call, ok := rhs.(*ast.CallExpr); ok {
+							if sel, ok := call.Fun.(*ast.SelectorExpr); ok {
+								target := exprString(sel.X)
+								if isBlockingIOCall(target, sel.Sel.Name) {
+									callLine := fset.Position(s.Pos()).Line
+									findings = append(findings, report.Finding{
+										Kind:       report.FindingKind("AST_IO_UNDER_LOCK"),
+										Repo:       repoName,
+										Commit:     commit,
+										Package:    fmt.Sprintf("%s:%d", relPath, callLine),
+										Test:       fn.Name.Name,
+										Summary:    fmt.Sprintf("Blocking I/O or RPC (%s.%s) called at %s:%d while %s is locked", target, sel.Sel.Name, relPath, callLine, curLock),
+										StackTrace: fmt.Sprintf("File: %s:%d\nFunction: %s\nLocked mutex: %s", relPath, callLine, fn.Name.Name, curLock),
+									})
+								}
+							}
 						}
 					}
 				}
 			case *ast.DeferStmt:
-				if sel, ok := s.Call.Fun.(*ast.SelectorExpr); ok {
-					if sel.Sel.Name == "Unlock" {
-						deferredUnlocks[exprString(sel.X)] = true
-					}
-				}
+				collectDeferredUnlocks(s, deferredUnlocks)
 			case *ast.ReturnStmt:
 				if curLock != "" && !deferredUnlocks[curLock] {
 					retLine := fset.Position(s.Pos()).Line

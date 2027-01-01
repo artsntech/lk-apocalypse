@@ -13,7 +13,7 @@ import (
 	"lk-apocalypse/internal/report"
 )
 
-func Run(ctx context.Context, repos []string, pkgFilter string, timeout time.Duration) []report.Finding {
+func Run(ctx context.Context, repos []string, pkgFilter, buildTags string, timeout time.Duration) []report.Finding {
 	if timeout <= 0 {
 		timeout = 2 * time.Minute
 	}
@@ -24,12 +24,13 @@ func Run(ctx context.Context, repos []string, pkgFilter string, timeout time.Dur
 		if err != nil {
 			absPath = repoPath
 		}
-		if _, err := os.Stat(filepath.Join(absPath, "go.mod")); err != nil {
+		modPath := readModulePath(absPath)
+		if modPath == "" {
 			continue
 		}
 		repoName := filepath.Base(absPath)
 		commit := gitShortCommit(absPath)
-		fmt.Printf("🩸 [LEAK-HUNT] Injecting stdlib stack leak detector into %s @ %s...\n", repoName, commit)
+		fmt.Printf("🩸 [LEAK-HUNT] Injecting stdlib stack leak detector into %s (%s) @ %s...\n", repoName, modPath, commit)
 
 		pkgs := listTestableDirs(absPath, pkgFilter)
 		for _, dir := range pkgs {
@@ -63,7 +64,7 @@ func TestMain(m *testing.M) {
 			blocks := strings.Split(string(buf[:n]), "\n\n")
 			leaked = nil
 			for _, b := range blocks {
-				if !strings.Contains(b, "https://github.com") {
+				if !strings.Contains(b, %q) {
 					continue
 				}
 				if strings.Contains(b, "TestMain") || strings.Contains(b, "testing.") || strings.Contains(b, "init.") {
@@ -83,13 +84,19 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(code)
 }
-`, pkgName)
+`, pkgName, modPath)
 			if err := os.WriteFile(injFile, []byte(code), 0644); err != nil {
 				continue
 			}
 
 			start := time.Now()
-			cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-timeout="+timeout.String(), relPkg)
+			args := []string{"test"}
+			if buildTags != "" {
+				args = append(args, "-tags", buildTags)
+			}
+			args = append(args, "-count=1", "-timeout="+timeout.String(), relPkg)
+
+			cmd := exec.CommandContext(ctx, "go", args...)
 			cmd.Dir = absPath
 			cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 
@@ -117,6 +124,23 @@ func TestMain(m *testing.M) {
 		}
 	}
 	return findings
+}
+
+func readModulePath(repoDir string) string {
+	raw, err := os.ReadFile(filepath.Join(repoDir, "go.mod"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "module ") {
+			fields := strings.Fields(line)
+			if len(fields) >= 2 {
+				return fields[1]
+			}
+		}
+	}
+	return ""
 }
 
 func listTestableDirs(repoDir, filter string) []string {

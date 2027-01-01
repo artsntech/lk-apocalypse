@@ -56,6 +56,8 @@ func main() {
 	reportHTML := flag.String("report-html", "report.html", "Output interactive HTML dashboard path")
 	replayPath := flag.String("replay", "", "Path to previous report.json to deterministically replay failing/racy tests")
 	baselinePath := flag.String("baseline", "", "Optional previous report.json to compute new regressions vs fixed diff")
+	diffBase := flag.String("diff", "", "Optional git ref (e.g. origin/main, upstream/master) to audit only changed files")
+	buildTags := flag.String("tags", "", "Optional Go build tags (e.g. test_dep)")
 
 	target := flag.String("target", "127.0.0.1:5060", "Target SIP server (cluster mode)")
 	pprofURL := flag.String("pprof", "http://localhost:6060/debug/pprof/goroutine?debug=1", "livekit-sip pprof URL (cluster mode)")
@@ -90,7 +92,7 @@ func main() {
 	}
 
 	if runVet {
-		rep.Findings = append(rep.Findings, static.Run(context.Background(), repos)...)
+		rep.Findings = append(rep.Findings, static.Run(context.Background(), static.Options{Repos: repos, DiffBase: *diffBase, BuildTags: *buildTags, CGOEnabled: *race})...)
 	}
 
 	if *replayPath != "" {
@@ -121,7 +123,7 @@ func main() {
 	}
 
 	if runLeakHunt {
-		rep.Findings = append(rep.Findings, leakhunt.Run(context.Background(), repos, *pkgFilter, *pkgTimeout)...)
+		rep.Findings = append(rep.Findings, leakhunt.Run(context.Background(), repos, *pkgFilter, *buildTags, *pkgTimeout)...)
 	}
 
 	if runVNet {
