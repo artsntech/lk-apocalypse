@@ -1,0 +1,45 @@
+name: LiveKit Chaos & Resilience Suite
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch: # Permite correr manualmente através de um botão no GitHub
+
+jobs:
+  chaos-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod # Usa a versão definida no teu go.mod (ou substitui por '1.23')
+
+      - name: Start cluster (Redis, Toxiproxy 2.13.0, LiveKit, SIP)
+        run: make cluster-up
+
+      - name: Wait for services to be ready
+        run: |
+          timeout 30 bash -c 'until curl -s http://localhost:8474/version; do sleep 1; done'
+          timeout 30 bash -c 'until curl -s http://localhost:7880; do sleep 1; done'
+
+      - name: Run vet & test suite
+        run: |
+          make vet
+          make suite
+
+      - name: Run chaos tests
+        run: make chaos
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Tear down cluster
+        if: always()
+        run: make cluster-down

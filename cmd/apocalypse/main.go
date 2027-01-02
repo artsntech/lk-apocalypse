@@ -83,6 +83,7 @@ func main() {
 	runVNet := *mode == "vnet" || *mode == "all"
 	runWebRTC := *mode == "webrtc-storm" || *mode == "all"
 	runCluster := *mode == "cluster" || *mode == "all"
+	runSecurity := *mode == "security" || *mode == "all"
 
 	var repos []string
 	for _, r := range strings.Split(*reposCSV, ",") {
@@ -139,6 +140,20 @@ func main() {
 		rep.Cluster = clusterSummary
 		rep.Findings = append(rep.Findings, clusterFindings...)
 	}
+
+	if runSecurity {
+	secFindings := oracle.RunSecurityOracles(context.Background(), oracle.SecurityOracleConfig{
+		WSURL:     "ws://127.0.0.1:7880",
+		HTTPURL:   "http://127.0.0.1:7880",
+		APIKey:    "devkey",
+		APISecret: "secret",
+	})
+	ampFindings := fuzz.RunAmplificationAudit(context.Background(), fuzz.AmplificationConfig{
+		Targets: []string{*target, "127.0.0.1:7882"},
+	})
+	rep.Findings = append(rep.Findings, secFindings...)
+	rep.Findings = append(rep.Findings, ampFindings...)
+}
 
 	if err := rep.Save(*reportMD, *reportJSON); err != nil {
 		fmt.Printf("⚠️  Failed saving reports: %v\n", err)

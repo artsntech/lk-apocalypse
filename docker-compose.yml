@@ -5,7 +5,7 @@ services:
       - "6379:6379"
 
   toxiproxy:
-    image: ghcr.io/shopify/toxiproxy:2.9.0
+    image: ghcr.io/shopify/toxiproxy:2.13.0
     ports:
       - "8474:8474"
       - "16379:16379"

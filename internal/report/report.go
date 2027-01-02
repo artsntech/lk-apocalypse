@@ -11,11 +11,14 @@ import (
 type FindingKind string
 
 const (
-	KindDataRace        FindingKind = "DATA_RACE"
-	KindPanic           FindingKind = "PANIC"
-	KindTestFail        FindingKind = "TEST_FAIL"
-	KindGoroutineLeak   FindingKind = "GOROUTINE_LEAK"
-	KindLinearizability FindingKind = "LINEARIZABILITY"
+	KindDataRace           FindingKind = "DATA_RACE"
+	KindPanic              FindingKind = "PANIC"
+	KindTestFail           FindingKind = "TEST_FAIL"
+	KindGoroutineLeak      FindingKind = "GOROUTINE_LEAK"
+	KindLinearizability    FindingKind = "LINEARIZABILITY"
+	KindTenantIsolation    FindingKind = "TENANT_ISOLATION_BREACH"
+	KindZombiePermission   FindingKind = "ZOMBIE_PERMISSION"
+	KindDDoSAmplification  FindingKind = "DDOS_AMPLIFICATION"
 )
 
 type Finding struct {

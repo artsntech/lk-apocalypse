@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LK-Apocalypse Forensics Dashboard</title>
+<style>
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, monospace; background: #0d1117; color: #c9d1d9; margin: 24px; }
+  h1, h2 { color: #58a6ff; border-bottom: 1px solid #30363d; padding-bottom: 6px; }
+  .meta { background: #161b22; padding: 12px 16px; border: 1px solid #30363d; border-radius: 6px; margin-bottom: 20px; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 24px; background: #161b22; }
+  th, td { border: 1px solid #30363d; padding: 8px 12px; text-align: left; }
+  th { background: #21262d; color: #f0f6fc; }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 12px; font-weight: bold; font-size: 12px; }
+  .DATA_RACE, .PANIC, .GOROUTINE_LEAK, .LINEARIZABILITY { background: #da3633; color: #fff; }
+  .TEST_FAIL, .FUZZ_CRASH { background: #d29922; color: #0d1117; }
+  .GO_VET, .AST_TIME_AFTER_LOOP, .AST_TICKER_LEAK, .AST_HTTP_BODY_LEAK, .AST_DEADLOCK_RETURN { background: #388bfd; color: #fff; }
+  .finding { background: #161b22; border: 1px solid #30363d; border-radius: 6px; padding: 14px; margin-bottom: 16px; }
+  pre { background: #010409; padding: 12px; border-radius: 6px; overflow-x: auto; font-size: 12px; color: #e6edf3; border: 1px solid #30363d; }
+  input, select { background: #0d1117; color: #c9d1d9; border: 1px solid #30363d; padding: 6px 10px; border-radius: 6px; margin-right: 8px; }
+</style>
+</head>
+<body>
+<h1>🔥 LK-Apocalypse Forensics Dashboard</h1>
+<div class="meta">
+  <strong>Generated:</strong> 2027-01-01T17:41:22Z |
+  <strong>Mode:</strong> <code>vet</code> |
+  <strong>Race Detector:</strong> <code>false</code> |
+  <strong>Shuffle:</strong> <code>true</code> |
+  <strong>Total Findings:</strong> <strong>19</strong>
+</div>
+<h2>Findings (19)</h2>
+<div style="margin-bottom:14px;">
+  <input id="q" type="text" placeholder="Filter by package, test, or repo..." oninput="filterFindings()">
+  <select id="kind" onchange="filterFindings()">
+    <option value="">All Severities</option>
+    <option value="DATA_RACE">DATA_RACE</option>
+    <option value="PANIC">PANIC</option>
+    <option value="GOROUTINE_LEAK">GOROUTINE_LEAK</option>
+    <option value="TEST_FAIL">TEST_FAIL</option>
+  </select>
+</div>
+<div id="findings"><div class="finding" data-kind="GO_VET" data-text="optimism optimism  op-core\superchain\bundle\bundle.go:15:12: pattern superchain-configs.zip: no matching files found">
+  <div><strong>#1</strong> <span class="badge GO_VET">GO_VET</span> <code>optimism</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Summary:</strong> op-core\superchain\bundle\bundle.go:15:12: pattern superchain-configs.zip: no matching files found</div><pre>op-core\superchain\bundle\bundle.go:15:12: pattern superchain-configs.zip: no matching files found</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-acceptance-tests/tests/loadtest/schedule.go:66 start time.after() called inside loop in op-acceptance-tests/tests/loadtest/schedule.go:66 (use time.newtimer + reset/stop)">
+  <div><strong>#2</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-acceptance-tests/tests/loadtest/schedule.go:66</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>Start</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-acceptance-tests/tests/loadtest/schedule.go:66 (use time.NewTimer + Reset/Stop)</div><pre>File: op-acceptance-tests/tests/loadtest/schedule.go:66
+Function: Start</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-chain-ops/cmd/check-karst/karsttest/checks.go:370 checkeip7825depositbypass time.after() called inside loop in op-chain-ops/cmd/check-karst/karsttest/checks.go:370 (use time.newtimer + reset/stop)">
+  <div><strong>#3</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-chain-ops/cmd/check-karst/karsttest/checks.go:370</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>CheckEIP7825DepositBypass</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-chain-ops/cmd/check-karst/karsttest/checks.go:370 (use time.NewTimer + Reset/Stop)</div><pre>File: op-chain-ops/cmd/check-karst/karsttest/checks.go:370
+Function: CheckEIP7825DepositBypass</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-chain-ops/cmd/check-karst/karsttest/checks.go:460 checkeip7934blocksizedisabled time.after() called inside loop in op-chain-ops/cmd/check-karst/karsttest/checks.go:460 (use time.newtimer + reset/stop)">
+  <div><strong>#4</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-chain-ops/cmd/check-karst/karsttest/checks.go:460</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>CheckEIP7934BlockSizeDisabled</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-chain-ops/cmd/check-karst/karsttest/checks.go:460 (use time.NewTimer + Reset/Stop)</div><pre>File: op-chain-ops/cmd/check-karst/karsttest/checks.go:460
+Function: CheckEIP7934BlockSizeDisabled</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-chain-ops/cmd/eth-liquidity-pause/sync.go:274 waitl2applied time.after() called inside loop in op-chain-ops/cmd/eth-liquidity-pause/sync.go:274 (use time.newtimer + reset/stop)">
+  <div><strong>#5</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-chain-ops/cmd/eth-liquidity-pause/sync.go:274</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>waitL2Applied</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-chain-ops/cmd/eth-liquidity-pause/sync.go:274 (use time.NewTimer + Reset/Stop)</div><pre>File: op-chain-ops/cmd/eth-liquidity-pause/sync.go:274
+Function: waitL2Applied</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-chain-ops/interopbridge/bridge.go:77 awaittime time.after() called inside loop in op-chain-ops/interopbridge/bridge.go:77 (use time.newtimer + reset/stop)">
+  <div><strong>#6</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-chain-ops/interopbridge/bridge.go:77</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>awaitTime</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-chain-ops/interopbridge/bridge.go:77 (use time.NewTimer + Reset/Stop)</div><pre>File: op-chain-ops/interopbridge/bridge.go:77
+Function: awaitTime</pre></div><div class="finding" data-kind="AST_TICKER_LEAK" data-text="optimism op-conductor/conductor/service.go:789 handleleaderupdate time.newticker() without visible stop() in op-conductor/conductor/service.go:789">
+  <div><strong>#7</strong> <span class="badge AST_TICKER_LEAK">AST_TICKER_LEAK</span> <code>op-conductor/conductor/service.go:789</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>handleLeaderUpdate</code></div><div><strong>Summary:</strong> time.NewTicker() without visible Stop() in op-conductor/conductor/service.go:789</div><pre>File: op-conductor/conductor/service.go:789
+Function: handleLeaderUpdate</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-deployer/pkg/deployer/forge/slots.go:81 acquire time.after() called inside loop in op-deployer/pkg/deployer/forge/slots.go:81 (use time.newtimer + reset/stop)">
+  <div><strong>#8</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-deployer/pkg/deployer/forge/slots.go:81</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>acquire</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-deployer/pkg/deployer/forge/slots.go:81 (use time.NewTimer + Reset/Stop)</div><pre>File: op-deployer/pkg/deployer/forge/slots.go:81
+Function: acquire</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-deployer/pkg/deployer/opcm/forge_live.go:117 runonfork time.after() called inside loop in op-deployer/pkg/deployer/opcm/forge_live.go:117 (use time.newtimer + reset/stop)">
+  <div><strong>#9</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-deployer/pkg/deployer/opcm/forge_live.go:117</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>runOnFork</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-deployer/pkg/deployer/opcm/forge_live.go:117 (use time.NewTimer + Reset/Stop)</div><pre>File: op-deployer/pkg/deployer/opcm/forge_live.go:117
+Function: runOnFork</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-devstack/dsl/l1_el.go:69 estimateblocktime time.after() called inside loop in op-devstack/dsl/l1_el.go:69 (use time.newtimer + reset/stop)">
+  <div><strong>#10</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-devstack/dsl/l1_el.go:69</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>EstimateBlockTime</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-devstack/dsl/l1_el.go:69 (use time.NewTimer + Reset/Stop)</div><pre>File: op-devstack/dsl/l1_el.go:69
+Function: EstimateBlockTime</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-devstack/dsl/l2_cl.go:88 startsequencer time.after() called inside loop in op-devstack/dsl/l2_cl.go:88 (use time.newtimer + reset/stop)">
+  <div><strong>#11</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-devstack/dsl/l2_cl.go:88</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>StartSequencer</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-devstack/dsl/l2_cl.go:88 (use time.NewTimer + Reset/Stop)</div><pre>File: op-devstack/dsl/l2_cl.go:88
+Function: StartSequencer</pre></div><div class="finding" data-kind="AST_TICKER_LEAK" data-text="optimism op-service/clock/clock.go:103 newticker time.newticker() without visible stop() in op-service/clock/clock.go:103">
+  <div><strong>#12</strong> <span class="badge AST_TICKER_LEAK">AST_TICKER_LEAK</span> <code>op-service/clock/clock.go:103</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>NewTicker</code></div><div><strong>Summary:</strong> time.NewTicker() without visible Stop() in op-service/clock/clock.go:103</div><pre>File: op-service/clock/clock.go:103
+Function: NewTicker</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-service/eth/transactions.go:34 checkrecenttxs time.after() called inside loop in op-service/eth/transactions.go:34 (use time.newtimer + reset/stop)">
+  <div><strong>#13</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-service/eth/transactions.go:34</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>CheckRecentTxs</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-service/eth/transactions.go:34 (use time.NewTimer + Reset/Stop)</div><pre>File: op-service/eth/transactions.go:34
+Function: CheckRecentTxs</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-service/txinclude/monitor.go:38 transactionreceipt time.after() called inside loop in op-service/txinclude/monitor.go:38 (use time.newtimer + reset/stop)">
+  <div><strong>#14</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-service/txinclude/monitor.go:38</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>TransactionReceipt</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-service/txinclude/monitor.go:38 (use time.NewTimer + Reset/Stop)</div><pre>File: op-service/txinclude/monitor.go:38
+Function: TransactionReceipt</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-service/txinclude/resubmitter.go:135 sendtransaction time.after() called inside loop in op-service/txinclude/resubmitter.go:135 (use time.newtimer + reset/stop)">
+  <div><strong>#15</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-service/txinclude/resubmitter.go:135</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>SendTransaction</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-service/txinclude/resubmitter.go:135 (use time.NewTimer + Reset/Stop)</div><pre>File: op-service/txinclude/resubmitter.go:135
+Function: SendTransaction</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-supernode/supernode/chain_container/chain_container.go:756 rewindengine time.after() called inside loop in op-supernode/supernode/chain_container/chain_container.go:756 (use time.newtimer + reset/stop)">
+  <div><strong>#16</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-supernode/supernode/chain_container/chain_container.go:756</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>RewindEngine</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-supernode/supernode/chain_container/chain_container.go:756 (use time.NewTimer + Reset/Stop)</div><pre>File: op-supernode/supernode/chain_container/chain_container.go:756
+Function: RewindEngine</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-supernode/supernode/chain_container/engine_controller/rewind.go:273 forkchoiceupdatewithretry time.after() called inside loop in op-supernode/supernode/chain_container/engine_controller/rewind.go:273 (use time.newtimer + reset/stop)">
+  <div><strong>#17</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-supernode/supernode/chain_container/engine_controller/rewind.go:273</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>forkchoiceUpdateWithRetry</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-supernode/supernode/chain_container/engine_controller/rewind.go:273 (use time.NewTimer + Reset/Stop)</div><pre>File: op-supernode/supernode/chain_container/engine_controller/rewind.go:273
+Function: forkchoiceUpdateWithRetry</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-up/main.go:262 loginterop time.after() called inside loop in op-up/main.go:262 (use time.newtimer + reset/stop)">
+  <div><strong>#18</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-up/main.go:262</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>logInterop</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-up/main.go:262 (use time.NewTimer + Reset/Stop)</div><pre>File: op-up/main.go:262
+Function: logInterop</pre></div><div class="finding" data-kind="AST_TIME_AFTER_LOOP" data-text="optimism op-up/main.go:323 logblocks time.after() called inside loop in op-up/main.go:323 (use time.newtimer + reset/stop)">
+  <div><strong>#19</strong> <span class="badge AST_TIME_AFTER_LOOP">AST_TIME_AFTER_LOOP</span> <code>op-up/main.go:323</code> (<strong>optimism</strong> @ <code>107f14f</code>)</div><div><strong>Test:</strong> <code>logBlocks</code></div><div><strong>Summary:</strong> time.After() called inside loop in op-up/main.go:323 (use time.NewTimer + Reset/Stop)</div><pre>File: op-up/main.go:323
+Function: logBlocks</pre></div></div>
+<script>
+function filterFindings() {
+  const q = document.getElementById('q').value.toLowerCase();
+  const k = document.getElementById('kind').value;
+  for (const el of document.querySelectorAll('.finding')) {
+    const matchKind = !k || el.dataset.kind === k;
+    const matchText = !q || el.dataset.text.includes(q);
+    el.style.display = (matchKind && matchText) ? '' : 'none';
+  }
+}
+</script>
+</body></html>
