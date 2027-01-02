@@ -19,6 +19,7 @@ const (
 	KindTenantIsolation    FindingKind = "TENANT_ISOLATION_BREACH"
 	KindZombiePermission   FindingKind = "ZOMBIE_PERMISSION"
 	KindDDoSAmplification  FindingKind = "DDOS_AMPLIFICATION"
+	KindSSRFEscape         FindingKind = "SSRF_SANDBOX_ESCAPE"
 )
 
 type Finding struct {

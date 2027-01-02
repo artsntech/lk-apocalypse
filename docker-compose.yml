@@ -27,6 +27,27 @@ services:
         curl -sf -X POST http://toxiproxy:8474/proxies -d "{\"name\":\"lk-node2-redis\",\"listen\":\"0.0.0.0:16381\",\"upstream\":\"redis:6379\"}" || true;
       '
 
+  canary-metadata:
+    image: python:3.12-alpine
+    ports:
+      - "18080:8080"
+    command: >
+      python -c "
+      from http.server import BaseHTTPRequestHandler, HTTPServer
+      hits = []
+      class H(BaseHTTPRequestHandler):
+          def do_GET(self):
+              if self.path == '/hits':
+                  self.send_response(200); self.end_headers()
+                  self.wfile.write('\n'.join(hits).encode())
+              else:
+                  hits.append(f'{self.client_address[0]} {self.path} UA={self.headers.get(\"User-Agent\")}')
+                  self.send_response(200); self.end_headers()
+                  self.wfile.write(b'{\"AccessKeyId\":\"ASIA_CANARY_TRAP\",\"SecretAccessKey\":\"SECRET_TRAP\"}')
+          def log_message(self, *a): pass
+      HTTPServer(('0.0.0.0', 8080), H).serve_forever()
+      "
+
   livekit:
     image: livekit/livekit-server:latest
     command: --dev --bind 0.0.0.0 --redis-host toxiproxy:16379
@@ -57,6 +78,26 @@ services:
       - "5060:5060/tcp"
       - "6060:6060"
       - "10000-10100:10000-10100/udp"
+    depends_on:
+      toxiproxy-init:
+        condition: service_completed_successfully
+      livekit:
+        condition: service_started
+
+  egress:
+    image: livekit/egress:latest
+    cap_add:
+      - SYS_ADMIN
+    environment:
+      EGRESS_CONFIG_BODY: |
+        api_key: devkey
+        api_secret: secret
+        ws_url: ws://livekit:7880
+        redis:
+          address: toxiproxy:16381
+        insecure: true
+        logging:
+          level: info
     depends_on:
       toxiproxy-init:
         condition: service_completed_successfully
