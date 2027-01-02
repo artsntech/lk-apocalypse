@@ -16,7 +16,7 @@ services:
 
   livekit:
     image: livekit/livekit-server:latest
-    command: --dev --bind 0.0.0.0 --pprof-port 6060
+    command: --dev --bind 0.0.0.0 --redis-host redis:6379 --pprof-port 6060
     ports:
       - "7880:7880"
       - "7881:7881"
