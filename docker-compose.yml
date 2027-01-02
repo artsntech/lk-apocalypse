@@ -31,22 +31,7 @@ services:
     image: python:3.12-alpine
     ports:
       - "18080:8080"
-    command: >
-      python -c "
-      from http.server import BaseHTTPRequestHandler, HTTPServer
-      hits = []
-      class H(BaseHTTPRequestHandler):
-          def do_GET(self):
-              if self.path == '/hits':
-                  self.send_response(200); self.end_headers()
-                  self.wfile.write('\n'.join(hits).encode())
-              else:
-                  hits.append(f'{self.client_address[0]} {self.path} UA={self.headers.get(\"User-Agent\")}')
-                  self.send_response(200); self.end_headers()
-                  self.wfile.write(b'{\"AccessKeyId\":\"ASIA_CANARY_TRAP\",\"SecretAccessKey\":\"SECRET_TRAP\"}')
-          def log_message(self, *a): pass
-      HTTPServer(('0.0.0.0', 8080), H).serve_forever()
-      "
+    command: ["python", "-c", "from http.server import BaseHTTPRequestHandler, HTTPServer; hits=[]; H=type('H',(BaseHTTPRequestHandler,),{'do_GET':lambda s:(s.send_response(200),s.end_headers(),s.wfile.write('\\n'.join(hits).encode())) if s.path=='/hits' else (hits.append(f'{s.client_address[0]} {s.path} UA={s.headers.get(\"User-Agent\")}'),s.send_response(200),s.end_headers(),s.wfile.write(b'{\"AccessKeyId\":\"ASIA_CANARY_TRAP\"}')),'log_message':lambda *a:None}); HTTPServer(('0.0.0.0',8080),H).serve_forever()"]
 
   livekit:
     image: livekit/livekit-server:latest
