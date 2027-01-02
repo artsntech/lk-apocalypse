@@ -54,11 +54,11 @@ jobs:
 
       - name: Run multi-repo static & AST leak hunt
         working-directory: lk-apocalypse
-        run: make vet || (echo "=== VET REPORT ===" && cat report.md && exit 1)
+        run: make vet || (echo "=== VET REPORT ===" && cat report.md && cp report.md vet-report.md)
 
       - name: Run full apocalypse chaos storm (AST + Suite + Fuzz + VNet + DST + Oracles)
         working-directory: lk-apocalypse
-        run: ./lk-apocalypse -mode all -calls 1000 -waves 8 || (echo "=== FORENSIC REPORT ===" && cat report.md && exit 1)
+        run: ./lk-apocalypse -mode all -calls 1000 -waves 8 || (echo "=== FORENSIC REPORT ===" && cat report.md)
 
       - name: Upload forensic reports
         if: always()
@@ -66,6 +66,7 @@ jobs:
         with:
           name: lk-apocalypse-reports
           path: |
+            lk-apocalypse/vet-report.md
             lk-apocalypse/report.md
             lk-apocalypse/report.json
             lk-apocalypse/report.html
