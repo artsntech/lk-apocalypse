@@ -73,6 +73,7 @@ func main() {
 	nodesCSV := flag.String("nodes", "http://127.0.0.1:7880,http://127.0.0.1:7890", "Comma-separated LiveKit SFU node URLs (cluster mode)")
 	flag.Parse()
 
+	baselineFDs, _ := oracle.CheckOSFileDescriptorLeak(-1, "")
 	rep := &report.AuditReport{
 		GeneratedAt: time.Now(),
 		Mode:        *mode,
@@ -159,6 +160,18 @@ func main() {
 	rep.Findings = append(rep.Findings, secFindings...)
 	rep.Findings = append(rep.Findings, ampFindings...)
 }
+
+	if runSecurity {
+		codecFindings := fuzz.RunCodecBitstreamFuzz(context.Background(), fuzz.CodecBitstreamConfig{
+			WSURL:     "ws://127.0.0.1:7880",
+			HTTPURL:   "http://127.0.0.1:7880",
+			APIKey:    "devkey",
+			APISecret: "secret",
+		})
+		_, fdFindings := oracle.CheckOSFileDescriptorLeak(baselineFDs, "livekit_invariant.tla")
+		rep.Findings = append(rep.Findings, codecFindings...)
+		rep.Findings = append(rep.Findings, fdFindings...)
+	}
 
 	if err := rep.Save(*reportMD, *reportJSON); err != nil {
 		fmt.Printf("⚠️  Failed saving reports: %v\n", err)

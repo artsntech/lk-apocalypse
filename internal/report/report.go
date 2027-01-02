@@ -25,6 +25,8 @@ const (
 	KindAuthBypass         FindingKind = "AUTH_JWT_BYPASS"
 	KindCrossNodeSplit     FindingKind = "CROSS_NODE_SPLIT_BRAIN"
 	KindMemoryLeak         FindingKind = "HEAP_MEMORY_LEAK"
+	KindNativeCodecCrash   FindingKind = "NATIVE_CODEC_CRASH"
+	KindSocketFDLeak       FindingKind = "SOCKET_FD_LEAK"
 )
 
 type Finding struct {

@@ -93,6 +93,7 @@ jobs:
             lk-apocalypse/report.json
             lk-apocalypse/report.html
             lk-apocalypse/porcupine-trace.html
+            lk-apocalypse/livekit_invariant.tla
             lk-apocalypse/reproducers/*
 
       - name: Dump container logs on failure
