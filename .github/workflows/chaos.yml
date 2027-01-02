@@ -47,10 +47,23 @@ jobs:
           repository: livekit/egress
           path: egress
 
+      - name: Install CGo audio/media headers (opus, soxr, glib)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libopus-dev libopusfile-dev libsoxr-dev libglib2.0-dev pkg-config
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: lk-apocalypse/go.mod
+
+      - name: Run multi-repo static & AST leak hunt
+        working-directory: lk-apocalypse
+        run: make vet || (echo "=== VET REPORT ===" && cat report.md && cp report.md vet-report.md)
+
+      - name: Run multi-repo race & goroutine leak suite (before binding cluster ports)
+        working-directory: lk-apocalypse
+        run: make suite || cp report.md suite-report.md
 
       - name: Start hostile cluster (Redis + Toxiproxy 2.13.0 + Canary Honeypot + LiveKit + SIP + Egress)
         working-directory: lk-apocalypse
@@ -65,13 +78,9 @@ jobs:
           timeout 90 bash -c 'until nc -z localhost 7880; do sleep 2; done'
           timeout 90 bash -c 'until curl -sf http://localhost:6060/debug/pprof/ > /dev/null; do sleep 2; done'
 
-      - name: Run multi-repo static & AST leak hunt
+      - name: Run live hostile cluster storm, stateful fuzzer, SSRF & security oracles
         working-directory: lk-apocalypse
-        run: make vet || (echo "=== VET REPORT ===" && cat report.md && cp report.md vet-report.md)
-
-      - name: Run full SUPERNOVA apocalypse storm
-        working-directory: lk-apocalypse
-        run: make apocalypse || (echo "=== SUPERNOVA FORENSIC REPORT ===" && cat report.md)
+        run: ./lk-apocalypse -mode cluster -calls 1200 -waves 8 && ./lk-apocalypse -mode security || (echo "=== CLUSTER & SECURITY REPORT ===" && cat report.md)
 
       - name: Upload forensic reports, Porcupine trace, and minimized PoC reproducers
         if: always()
@@ -79,8 +88,7 @@ jobs:
         with:
           name: lk-apocalypse-supernova-artifacts
           path: |
-            lk-apocalypse/vet-report.md
-            lk-apocalypse/report.md
+            lk-apocalypse/*.md
             lk-apocalypse/report.json
             lk-apocalypse/report.html
             lk-apocalypse/porcupine-trace.html
