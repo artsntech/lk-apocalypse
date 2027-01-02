@@ -59,6 +59,7 @@ func main() {
 	reportMD := flag.String("report-md", "report.md", "Output Markdown report path")
 	reportJSON := flag.String("report-json", "report.json", "Output JSON report path")
 	reportHTML := flag.String("report-html", "report.html", "Output interactive HTML dashboard path")
+	reportSARIF := flag.String("report-sarif", "report.sarif", "Output OASIS SARIF v2.1.0 security report path")
 	replayPath := flag.String("replay", "", "Path to previous report.json to deterministically replay failing/racy tests")
 	baselinePath := flag.String("baseline", "", "Optional previous report.json to compute new regressions vs fixed diff")
 	diffBase := flag.String("diff", "", "Optional git ref (e.g. origin/main, upstream/master) to audit only changed files")
@@ -164,6 +165,18 @@ func main() {
 		rep.Findings = append(rep.Findings, clusterFindings...)
 	}
 
+	if runSecurity && prof.Driver != "livekit" {
+		genSSRF := chaos.RunGenericHTTPSSRFAudit(context.Background(), chaos.GenericSSRFConfig{
+			BaseURL:      prof.HTTPURL,
+			WebhookPaths: prof.WebhookPaths,
+		})
+		genAmp := fuzz.RunAmplificationAudit(context.Background(), fuzz.AmplificationConfig{
+			Targets: prof.UDPTargets,
+		})
+		rep.Findings = append(rep.Findings, genSSRF...)
+		rep.Findings = append(rep.Findings, genAmp...)
+	}
+
 	if runSecurity && prof.Driver == "livekit" {
 	secFindings := oracle.RunSecurityOracles(context.Background(), oracle.SecurityOracleConfig{
 		WSURL:     "ws://127.0.0.1:7880",
@@ -203,6 +216,9 @@ func main() {
 	}
 	if err := rep.SaveHTML(*reportHTML); err != nil {
 		fmt.Printf("⚠️  Failed saving HTML dashboard: %v\n", err)
+	}
+	if err := rep.SaveSARIF(*reportSARIF); err != nil {
+		fmt.Printf("⚠️  Failed saving SARIF report: %v\n", err)
 	}
 	if len(rep.Findings) > 0 {
 		if repros, rerr := triage.GenerateReproducers(rep, "reproducers"); rerr == nil && len(repros) > 0 {
