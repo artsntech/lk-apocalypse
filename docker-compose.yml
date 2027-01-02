@@ -14,14 +14,28 @@ services:
     depends_on:
       - redis
 
+  toxiproxy-init:
+    image: curlimages/curl:latest
+    depends_on:
+      - toxiproxy
+      - redis
+    entrypoint: >
+      sh -c '
+        until curl -sf http://toxiproxy:8474/version; do sleep 1; done;
+        curl -sf -X POST http://toxiproxy:8474/proxies -d "{\"name\":\"lk-node1-redis\",\"listen\":\"0.0.0.0:16379\",\"upstream\":\"redis:6379\"}" || true;
+        curl -sf -X POST http://toxiproxy:8474/proxies -d "{\"name\":\"lk-sip-redis\",\"listen\":\"0.0.0.0:16380\",\"upstream\":\"redis:6379\"}" || true;
+        curl -sf -X POST http://toxiproxy:8474/proxies -d "{\"name\":\"lk-node2-redis\",\"listen\":\"0.0.0.0:16381\",\"upstream\":\"redis:6379\"}" || true;
+      '
+
   livekit:
     image: livekit/livekit-server:latest
-    command: --dev --bind 0.0.0.0 --redis-host redis:6379
+    command: --dev --bind 0.0.0.0 --redis-host toxiproxy:16379
     ports:
       - "7880:7880"
       - "7881:7881"
     depends_on:
-      - redis
+      toxiproxy-init:
+        condition: service_completed_successfully
 
   sip:
     image: livekit/sip:latest
@@ -31,7 +45,7 @@ services:
         api_secret: secret
         ws_url: ws://livekit:7880
         redis:
-          address: redis:6379
+          address: toxiproxy:16380
         sip_port: 5060
         rtp_port: 10000-10100
         pprof_port: 6060
@@ -44,5 +58,7 @@ services:
       - "6060:6060"
       - "10000-10100:10000-10100/udp"
     depends_on:
-      - livekit
-      - redis
+      toxiproxy-init:
+        condition: service_completed_successfully
+      livekit:
+        condition: service_started
