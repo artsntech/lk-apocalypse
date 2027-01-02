@@ -23,6 +23,8 @@ const (
 	KindSFUStateCorruption FindingKind = "SFU_STATE_CORRUPTION"
 	KindPhantomGhost       FindingKind = "PHANTOM_GHOST_STATE"
 	KindAuthBypass         FindingKind = "AUTH_JWT_BYPASS"
+	KindCrossNodeSplit     FindingKind = "CROSS_NODE_SPLIT_BRAIN"
+	KindMemoryLeak         FindingKind = "HEAP_MEMORY_LEAK"
 )
 
 type Finding struct {

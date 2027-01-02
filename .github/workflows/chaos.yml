@@ -76,6 +76,7 @@ jobs:
           timeout 90 bash -c 'until nc -z localhost 16379; do sleep 2; done'
           timeout 90 bash -c 'until nc -z localhost 16380; do sleep 2; done'
           timeout 90 bash -c 'until nc -z localhost 7880; do sleep 2; done'
+          timeout 90 bash -c 'until nc -z localhost 7890; do sleep 2; done'
           timeout 90 bash -c 'until curl -sf http://localhost:6060/debug/pprof/ > /dev/null; do sleep 2; done'
 
       - name: Run live hostile cluster storm, stateful fuzzer, SSRF & security oracles
