@@ -14,20 +14,34 @@ jobs:
     steps:
       - name: Checkout lk-apocalypse
         uses: actions/checkout@v4
+        with:
+          path: lk-apocalypse
 
-      - name: Clone sibling LiveKit repos for multi-repo AST, Race & Fuzzing
-        run: |
-          cd ..
-          for repo in livekit sip ingress egress protocol agents; do
-            git clone --depth 1 https://github.com{repo}.git || true
-          done
+      - name: Checkout sibling LiveKit server
+        uses: actions/checkout@v4
+        with:
+          repository: livekit/livekit
+          path: livekit
+
+      - name: Checkout sibling LiveKit SIP
+        uses: actions/checkout@v4
+        with:
+          repository: livekit/sip
+          path: sip
+
+      - name: Checkout sibling LiveKit Protocol
+        uses: actions/checkout@v4
+        with:
+          repository: livekit/protocol
+          path: protocol
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version-file: lk-apocalypse/go.mod
 
       - name: Start hostile cluster (Redis + Toxiproxy 2.13.0 proxy mesh + LiveKit + SIP)
+        working-directory: lk-apocalypse
         run: make cluster-up
 
       - name: Wait for services to be ready
@@ -39,9 +53,11 @@ jobs:
           timeout 90 bash -c 'until curl -sf http://localhost:6060/debug/pprof/ > /dev/null; do sleep 2; done'
 
       - name: Run multi-repo static & AST leak hunt
+        working-directory: lk-apocalypse
         run: make vet || (echo "=== VET REPORT ===" && cat report.md && exit 1)
 
       - name: Run full apocalypse chaos storm (AST + Suite + Fuzz + VNet + DST + Oracles)
+        working-directory: lk-apocalypse
         run: ./lk-apocalypse -mode all -calls 1000 -waves 8 || (echo "=== FORENSIC REPORT ===" && cat report.md && exit 1)
 
       - name: Upload forensic reports
@@ -50,14 +66,16 @@ jobs:
         with:
           name: lk-apocalypse-reports
           path: |
-            report.md
-            report.json
-            report.html
+            lk-apocalypse/report.md
+            lk-apocalypse/report.json
+            lk-apocalypse/report.html
 
       - name: Dump container logs on failure
         if: failure()
+        working-directory: lk-apocalypse
         run: docker compose logs
 
       - name: Tear down cluster
         if: always()
+        working-directory: lk-apocalypse
         run: make cluster-down
