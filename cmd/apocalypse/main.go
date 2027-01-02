@@ -23,6 +23,7 @@ import (
 	lksdk "github.com/livekit/server-sdk-go/v2"
 
 	"lk-apocalypse/internal/chaos"
+	"lk-apocalypse/internal/config"
 	"lk-apocalypse/internal/fuzz"
 	"lk-apocalypse/internal/leakhunt"
 	"lk-apocalypse/internal/oracle"
@@ -71,7 +72,23 @@ func main() {
 	seed := flag.Uint64("seed", 8492017, "Deterministic simulation seed")
 	toxiproxyURL := flag.String("toxiproxy", "http://127.0.0.1:8474", "Toxiproxy admin API URL (cluster mode)")
 	nodesCSV := flag.String("nodes", "http://127.0.0.1:7880,http://127.0.0.1:7890", "Comma-separated LiveKit SFU node URLs (cluster mode)")
+	targetCfgPath := flag.String("target-config", "", "Optional YAML profile to target non-LiveKit Go repositories and endpoints")
 	flag.Parse()
+
+	prof, cfgErr := config.LoadProfile(*targetCfgPath)
+	if cfgErr != nil {
+		fmt.Printf("⚠️  Failed loading target config: %v\n", cfgErr)
+		os.Exit(1)
+	}
+	if *targetCfgPath != "" {
+		fmt.Printf("🎯 [TARGET] Loaded profile %q (driver=%s)\n", prof.Name, prof.Driver)
+		if len(prof.Repos) > 0 {
+			*reposCSV = strings.Join(prof.Repos, ",")
+		}
+		if prof.PprofURL != "" {
+			*pprofURL = prof.PprofURL
+		}
+	}
 
 	baselineFDs, _ := oracle.CheckOSFileDescriptorLeak(-1, "")
 	rep := &report.AuditReport{
@@ -147,7 +164,7 @@ func main() {
 		rep.Findings = append(rep.Findings, clusterFindings...)
 	}
 
-	if runSecurity {
+	if runSecurity && prof.Driver == "livekit" {
 	secFindings := oracle.RunSecurityOracles(context.Background(), oracle.SecurityOracleConfig{
 		WSURL:     "ws://127.0.0.1:7880",
 		HTTPURL:   "http://127.0.0.1:7880",
@@ -161,7 +178,7 @@ func main() {
 	rep.Findings = append(rep.Findings, ampFindings...)
 }
 
-	if runSecurity {
+	if runSecurity && prof.Driver == "livekit" {
 		codecFindings := fuzz.RunCodecBitstreamFuzz(context.Background(), fuzz.CodecBitstreamConfig{
 			WSURL:     "ws://127.0.0.1:7880",
 			HTTPURL:   "http://127.0.0.1:7880",

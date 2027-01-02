@@ -1,0 +1,8 @@
+# Example configuration to point lk-apocalypse at ANY Go target (WebRTC, P2P node, Broker, Proxy)
+name: custom-go-target
+driver: generic-go
+repos: ../target-repo-1,../target-repo-2
+http_url: http://127.0.0.1:8080
+udp_targets: 127.0.0.1:9000,127.0.0.1:9001
+pprof_url: http://127.0.0
+webhook_paths: /api/webhooks,/api/render,/api/callback
