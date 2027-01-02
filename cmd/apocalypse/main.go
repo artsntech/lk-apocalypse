@@ -19,6 +19,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/livekit/protocol/livekit"
+	lksdk "github.com/livekit/server-sdk-go/v2"
+
 	"lk-apocalypse/internal/chaos"
 	"lk-apocalypse/internal/fuzz"
 	"lk-apocalypse/internal/leakhunt"
@@ -195,6 +198,10 @@ func executeClusterChaos(target, pprofURL string, calls, waves int, did string, 
 		}
 	}
 	probe := oracle.NewLinearizabilityProbe(nodes, "devkey", "secret")
+
+	if len(nodes) > 0 {
+		provisionSIPCluster(nodes[0], "devkey", "secret", did)
+	}
 
 	baselineGoroutines := fetchGoroutineCount(pprofURL)
 	if baselineGoroutines < 0 {
@@ -512,9 +519,45 @@ func extractRemoteRTP(msg string) *net.UDPAddr {
 	portM := mediaPortRe.FindStringSubmatch(msg)
 	if len(ipM) > 1 && len(portM) > 1 {
 		port, _ := strconv.Atoi(portM[1])
-		return &net.UDPAddr{IP: net.ParseIP(ipM[1]), Port: port}
+		ip := net.ParseIP(ipM[1])
+		if ip != nil && ip.IsPrivate() {
+			ip = net.ParseIP("127.0.0.1")
+		}
+		return &net.UDPAddr{IP: ip, Port: port}
 	}
 	return nil
+}
+
+func provisionSIPCluster(httpURL, apiKey, apiSecret, did string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	sipClient := lksdk.NewSIPClient(httpURL, apiKey, apiSecret)
+	trunk, err := sipClient.CreateSIPInboundTrunk(ctx, &livekit.CreateSIPInboundTrunkRequest{
+		Trunk: &livekit.SIPInboundTrunkInfo{
+			Name:             "apocalypse-chaos-trunk",
+			Numbers:          []string{did},
+			AllowedAddresses: []string{"0.0.0.0/0"},
+		},
+	})
+	if err != nil {
+		fmt.Printf("⚠️  [SIP-SETUP] CreateSIPInboundTrunk: %v\n", err)
+		return
+	}
+	_, err = sipClient.CreateSIPDispatchRule(ctx, &livekit.CreateSIPDispatchRuleRequest{
+		TrunkIds: []string{trunk.SipTrunkId},
+		Rule: &livekit.SIPDispatchRule{
+			Rule: &livekit.SIPDispatchRule_DispatchRuleIndividual{
+				DispatchRuleIndividual: &livekit.SIPDispatchRuleIndividual{
+					RoomPrefix: "sip-chaos-",
+				},
+			},
+		},
+	})
+	if err != nil {
+		fmt.Printf("⚠️  [SIP-SETUP] CreateSIPDispatchRule: %v\n", err)
+		return
+	}
+	fmt.Printf("📞 [SIP-SETUP] Armed Inbound Trunk (%s) & Dispatch Rule for DID %s\n", trunk.SipTrunkId, did)
 }
 
 func fetchGoroutineCount(url string) int {
