@@ -83,3 +83,17 @@ Every push to `main` automatically spins up the full 8-container hostile cluster
 - `porcupine-trace.html` (Linearizability Visualization)
 - `livekit_invariant.tla` (TLA+ Formal Safety Specification)
 - `reproducers/` (Minimized Go PoC Scripts)
+
+---
+
+## 🎯 Multi-Target Mode (Audit Any Go Repository)
+
+While `lk-apocalypse` defaults to the LiveKit ecosystem, you can point its AST leak scanner, `-race -shuffle=on` test suite, native Go fuzzer, and UDP amplification auditor at **any Go project** using a YAML profile (`targets.example.yaml`):
+
+```bash
+cp targets.example.yaml my-target.yaml
+./lk-apocalypse -target-config my-target.yaml -mode vet
+./lk-apocalypse -target-config my-target.yaml -mode suite -race=true -shuffle=on
+./lk-apocalypse -target-config my-target.yaml -mode fuzz -fuzz-time 30s
+./lk-apocalypse -target-config my-target.yaml -mode security
+```
