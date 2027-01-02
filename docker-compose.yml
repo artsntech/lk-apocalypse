@@ -20,7 +20,6 @@ services:
     ports:
       - "7880:7880"
       - "7881:7881"
-      - "6060:6060"
     depends_on:
       - redis
 
@@ -35,12 +34,14 @@ services:
           address: redis:6379
         sip_port: 5060
         rtp_port: 10000-10100
+        pprof_port: 6060
         use_external_ip: false
         logging:
           level: info
     ports:
       - "5060:5060/udp"
       - "5060:5060/tcp"
+      - "6060:6060"
       - "10000-10100:10000-10100/udp"
     depends_on:
       - livekit

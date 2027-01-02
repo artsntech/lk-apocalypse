@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/livekit/protocol/auth"
+	"github.com/livekit/protocol/livekit"
 	lksdk "github.com/livekit/server-sdk-go/v2"
 	"github.com/pion/webrtc/v4"
 	"github.com/pion/webrtc/v4/pkg/media"
@@ -256,7 +257,7 @@ func runZombieRevocation(ctx context.Context, cfg SecurityOracleConfig) []report
 	}
 	defer rogueRoom.Disconnect()
 
-	adminClient := NewLinearizabilityProbe([]string{cfg.HTTPURL}, cfg.APIKey, cfg.APISecret)
+	roomClient := lksdk.NewRoomServiceClient(cfg.HTTPURL, cfg.APIKey, cfg.APISecret)
 
 	stopFlood := make(chan struct{})
 	var floodWG sync.WaitGroup
@@ -279,17 +280,17 @@ func runZombieRevocation(ctx context.Context, cfg SecurityOracleConfig) []report
 
 	time.Sleep(150 * time.Millisecond)
 
-	_, code, revErr := adminClient.twirpCall(cfg.HTTPURL+"/twirp/livekit.RoomService/UpdateParticipant", map[string]any{
-		"room":     roomName,
-		"identity": rogueID,
-		"permission": map[string]any{
-			"canPublish":     false,
-			"canSubscribe":   false,
-			"canPublishData": false,
+	_, revErr := roomClient.UpdateParticipant(ctx, &livekit.UpdateParticipantRequest{
+		Room:     roomName,
+		Identity: rogueID,
+		Permission: &livekit.ParticipantPermission{
+			CanPublish:     false,
+			CanSubscribe:   false,
+			CanPublishData: false,
 		},
 	})
-	if revErr != nil || code != 200 {
-		fmt.Printf("   ⚠️  [REVOCATION] UpdateParticipant failed (code=%d, err=%v)\n", code, revErr)
+	if revErr != nil {
+		fmt.Printf("   ⚠️  [REVOCATION] UpdateParticipant failed: %v\n", revErr)
 		close(stopFlood)
 		floodWG.Wait()
 		return nil

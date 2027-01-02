@@ -35,7 +35,18 @@ jobs:
           make suite
 
       - name: Run chaos tests
-        run: make chaos
+        run: |
+          make chaos || (cat report.md && exit 1)
+
+      - name: Upload forensic reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lk-apocalypse-reports
+          path: |
+            report.md
+            report.json
+            report.html
 
       - name: Dump container logs on failure
         if: failure()
