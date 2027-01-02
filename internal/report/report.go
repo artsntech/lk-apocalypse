@@ -20,6 +20,9 @@ const (
 	KindZombiePermission   FindingKind = "ZOMBIE_PERMISSION"
 	KindDDoSAmplification  FindingKind = "DDOS_AMPLIFICATION"
 	KindSSRFEscape         FindingKind = "SSRF_SANDBOX_ESCAPE"
+	KindSFUStateCorruption FindingKind = "SFU_STATE_CORRUPTION"
+	KindPhantomGhost       FindingKind = "PHANTOM_GHOST_STATE"
+	KindAuthBypass         FindingKind = "AUTH_JWT_BYPASS"
 )
 
 type Finding struct {
