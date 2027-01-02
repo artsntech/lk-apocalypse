@@ -70,6 +70,7 @@ jobs:
             lk-apocalypse/report.md
             lk-apocalypse/report.json
             lk-apocalypse/report.html
+            lk-apocalypse/reproducers/*
 
       - name: Dump container logs on failure
         if: failure()

@@ -29,6 +29,7 @@ import (
 	"lk-apocalypse/internal/report"
 	"lk-apocalypse/internal/static"
 	"lk-apocalypse/internal/suite"
+	"lk-apocalypse/internal/triage"
 	"lk-apocalypse/internal/vnetchaos"
 	"lk-apocalypse/internal/webrtcstorm"
 )
@@ -171,6 +172,11 @@ func main() {
 	}
 	if err := rep.SaveHTML(*reportHTML); err != nil {
 		fmt.Printf("⚠️  Failed saving HTML dashboard: %v\n", err)
+	}
+	if len(rep.Findings) > 0 {
+		if repros, rerr := triage.GenerateReproducers(rep, "reproducers"); rerr == nil && len(repros) > 0 {
+			fmt.Printf("🧬 [TRIAGE] Generated %d standalone minimized reproducer(s) in ./reproducers/\n", len(repros))
+		}
 	}
 	fmt.Printf("\n📄 Reports saved to %s, %s, and %s (Total findings: %d)\n", *reportMD, *reportJSON, *reportHTML, len(rep.Findings))
 
