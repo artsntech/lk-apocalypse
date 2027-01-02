@@ -1,4 +1,4 @@
-.PHONY: build vet suite leak-hunt fuzz vnet cluster-up cluster-down chaos
+.PHONY: build vet suite leak-hunt fuzz vnet cluster-up cluster-down chaos apocalypse
 
 build:
 	go build -o lk-apocalypse ./cmd/apocalypse
@@ -26,3 +26,6 @@ cluster-down:
 
 chaos: build
 	./lk-apocalypse -mode all -calls 500 -waves 5
+
+apocalypse: build
+	./lk-apocalypse -mode all -calls 1200 -waves 8 -fuzz-time 15s

@@ -125,6 +125,7 @@ func main() {
 
 	if runFuzz {
 		rep.Findings = append(rep.Findings, fuzz.Run(context.Background(), repos, *fuzzTime)...)
+		rep.Findings = append(rep.Findings, fuzz.RunStatefulProtocolFuzz(context.Background(), fuzz.StatefulFuzzConfig{WSURL: "ws://127.0.0.1:7880", UDPTarget: "127.0.0.1:7882", APIKey: "devkey", APISecret: "secret", Sessions: 16})...)
 	}
 
 	if runLeakHunt {

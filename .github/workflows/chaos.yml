@@ -1,4 +1,4 @@
-name: LiveKit Chaos & Resilience Suite
+name: LiveKit Apocalypse Supernova Suite
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  chaos-tests:
+  supernova-chaos:
     runs-on: ubuntu-latest
 
     steps:
@@ -17,36 +17,49 @@ jobs:
         with:
           path: lk-apocalypse
 
-      - name: Checkout sibling LiveKit server
+      - name: Checkout livekit/livekit
         uses: actions/checkout@v4
         with:
           repository: livekit/livekit
           path: livekit
 
-      - name: Checkout sibling LiveKit SIP
+      - name: Checkout livekit/sip
         uses: actions/checkout@v4
         with:
           repository: livekit/sip
           path: sip
 
-      - name: Checkout sibling LiveKit Protocol
+      - name: Checkout livekit/protocol
         uses: actions/checkout@v4
         with:
           repository: livekit/protocol
           path: protocol
+
+      - name: Checkout livekit/ingress
+        uses: actions/checkout@v4
+        with:
+          repository: livekit/ingress
+          path: ingress
+
+      - name: Checkout livekit/egress
+        uses: actions/checkout@v4
+        with:
+          repository: livekit/egress
+          path: egress
 
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
           go-version-file: lk-apocalypse/go.mod
 
-      - name: Start hostile cluster (Redis + Toxiproxy 2.13.0 proxy mesh + LiveKit + SIP)
+      - name: Start hostile cluster (Redis + Toxiproxy 2.13.0 + Canary Honeypot + LiveKit + SIP + Egress)
         working-directory: lk-apocalypse
         run: make cluster-up
 
       - name: Wait for services to be ready
         run: |
           timeout 90 bash -c 'until curl -sf http://localhost:8474/version; do sleep 2; done'
+          timeout 90 bash -c 'until curl -sf http://localhost:18080/hits > /dev/null; do sleep 2; done'
           timeout 90 bash -c 'until nc -z localhost 16379; do sleep 2; done'
           timeout 90 bash -c 'until nc -z localhost 16380; do sleep 2; done'
           timeout 90 bash -c 'until nc -z localhost 7880; do sleep 2; done'
@@ -56,20 +69,21 @@ jobs:
         working-directory: lk-apocalypse
         run: make vet || (echo "=== VET REPORT ===" && cat report.md && cp report.md vet-report.md)
 
-      - name: Run full apocalypse chaos storm (AST + Suite + Fuzz + VNet + DST + Oracles)
+      - name: Run full SUPERNOVA apocalypse storm
         working-directory: lk-apocalypse
-        run: ./lk-apocalypse -mode all -calls 1000 -waves 8 || (echo "=== FORENSIC REPORT ===" && cat report.md)
+        run: make apocalypse || (echo "=== SUPERNOVA FORENSIC REPORT ===" && cat report.md)
 
-      - name: Upload forensic reports
+      - name: Upload forensic reports, Porcupine trace, and minimized PoC reproducers
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lk-apocalypse-reports
+          name: lk-apocalypse-supernova-artifacts
           path: |
             lk-apocalypse/vet-report.md
             lk-apocalypse/report.md
             lk-apocalypse/report.json
             lk-apocalypse/report.html
+            lk-apocalypse/porcupine-trace.html
             lk-apocalypse/reproducers/*
 
       - name: Dump container logs on failure
